@@ -1,0 +1,174 @@
+import * as THREE from 'three';
+
+/** Axis-aligned solid. Everything the player can touch is one of these. */
+export interface Solid {
+  x0: number; x1: number;
+  y0: number; y1: number;
+  z0: number; z1: number;
+  tag: 'ground' | 'wall' | 'prop';
+  /** Back-reference to whatever it belongs to. */
+  ref?: unknown;
+  off?: boolean;
+}
+
+export interface Body {
+  pos: THREE.Vector3; // centre of the feet
+  vel: THREE.Vector3;
+  half: number;
+  height: number;
+  grounded: boolean;
+  ground: Solid | null;
+  wallX: number; // -1/1 when pushed out of a wall this step
+  wallZ: number;
+  ceil: Solid | null;
+  /** Pops the body onto ledges it only just missed. */
+  step: number;
+}
+
+export const makeBody = (x: number, y: number, z: number, half: number, height: number, step = 0): Body => ({
+  pos: new THREE.Vector3(x, y, z),
+  vel: new THREE.Vector3(),
+  half, height, step,
+  grounded: false, ground: null, wallX: 0, wallZ: 0, ceil: null,
+});
+
+const CELL = 4;
+const EPS = 1e-4;
+
+export class World {
+  solids = new Set<Solid>();
+  private grid = new Map<number, Solid[]>();
+
+  add(s: Solid) {
+    this.solids.add(s);
+    for (let c = Math.floor(s.x0 / CELL); c <= Math.floor(s.x1 / CELL); c++) {
+      const l = this.grid.get(c);
+      if (l) l.push(s);
+      else this.grid.set(c, [s]);
+    }
+    return s;
+  }
+
+  box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tag: Solid['tag'], ref?: unknown) {
+    return this.add({ x0, x1, y0, y1, z0, z1, tag, ref });
+  }
+
+  remove(s: Solid) {
+    s.off = true;
+    this.solids.delete(s);
+    for (let c = Math.floor(s.x0 / CELL); c <= Math.floor(s.x1 / CELL); c++) {
+      const l = this.grid.get(c);
+      if (l) l.splice(l.indexOf(s), 1);
+    }
+  }
+
+  /** Visits each solid overlapping the box once. Return true to stop. */
+  query(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, fn: (s: Solid) => boolean | void) {
+    const a = Math.floor(x0 / CELL);
+    const b = Math.floor(x1 / CELL);
+    for (let c = a; c <= b; c++) {
+      const l = this.grid.get(c);
+      if (!l) continue;
+      for (const s of l) {
+        if (s.off || s.x1 <= x0 || s.x0 >= x1 || s.z1 <= z0 || s.z0 >= z1 || s.y1 <= y0 || s.y0 >= y1) continue;
+        if (c > a && Math.floor(s.x0 / CELL) < c) continue; // already seen in an earlier cell
+        if (fn(s)) return;
+      }
+    }
+  }
+
+  private first(b: Body): Solid | null {
+    let hit: Solid | null = null;
+    const h = b.half - EPS;
+    this.query(b.pos.x - h, b.pos.x + h, b.pos.y + EPS, b.pos.y + b.height - EPS, b.pos.z - h, b.pos.z + h, (s) => {
+      hit = s;
+      return true;
+    });
+    return hit;
+  }
+
+  private tryStep(b: Body, s: Solid) {
+    if (!b.step || b.vel.y > 2 || s.tag === 'wall') return false;
+    const rise = s.y1 - b.pos.y;
+    if (rise <= 0 || rise > b.step) return false;
+    const y = b.pos.y;
+    b.pos.y = s.y1 + EPS;
+    if (!this.first(b)) return true;
+    b.pos.y = y;
+    return false;
+  }
+
+  /** Moves a body one fixed step, axis by axis, and records contacts. */
+  move(b: Body, dt: number) {
+    b.wallX = b.wallZ = 0;
+    b.ceil = null;
+    let s: Solid | null;
+
+    b.pos.x += b.vel.x * dt;
+    if ((s = this.first(b)) && !this.tryStep(b, s)) {
+      const dir = b.vel.x || b.pos.x - (s.x0 + s.x1) / 2;
+      b.pos.x = dir > 0 ? s.x0 - b.half : s.x1 + b.half;
+      b.wallX = Math.sign(dir);
+      b.vel.x = 0;
+    }
+    b.pos.z += b.vel.z * dt;
+    if ((s = this.first(b)) && !this.tryStep(b, s)) {
+      const dir = b.vel.z || b.pos.z - (s.z0 + s.z1) / 2;
+      b.pos.z = dir > 0 ? s.z0 - b.half : s.z1 + b.half;
+      b.wallZ = Math.sign(dir);
+      b.vel.z = 0;
+    }
+
+    const vy = b.vel.y;
+    b.pos.y += vy * dt;
+    b.grounded = false;
+    b.ground = null;
+    const h = b.half - EPS;
+    if (vy > 0) {
+      // Head bump: of everything touched, take the solid with the most overlap.
+      let best = 0;
+      this.query(b.pos.x - h, b.pos.x + h, b.pos.y, b.pos.y + b.height, b.pos.z - h, b.pos.z + h, (o) => {
+        if (o.y0 < b.pos.y + b.height - vy * dt - 0.05) return;
+        const ov = Math.min(o.x1, b.pos.x + h) - Math.max(o.x0, b.pos.x - h) + (Math.min(o.z1, b.pos.z + h) - Math.max(o.z0, b.pos.z - h));
+        if (ov > best) {
+          best = ov;
+          b.ceil = o;
+        }
+      });
+      const c = b.ceil as Solid | null;
+      if (c) {
+        b.pos.y = c.y0 - b.height - EPS;
+        b.vel.y = 0;
+      }
+    } else {
+      let top = -Infinity;
+      this.query(b.pos.x - h, b.pos.x + h, b.pos.y - 0.002, b.pos.y + b.height, b.pos.z - h, b.pos.z + h, (o) => {
+        if (o.y1 > b.pos.y - vy * dt + 0.06) return;
+        if (o.y1 > top) {
+          top = o.y1;
+          b.ground = o;
+        }
+      });
+      if (b.ground) {
+        b.pos.y = top;
+        b.vel.y = 0;
+        b.grounded = true;
+      }
+    }
+  }
+
+  /** Highest surface at or below `y` for a footprint; -Infinity over a pit. */
+  floorBelow(x: number, z: number, half: number, y: number) {
+    let top = -Infinity;
+    this.query(x - half, x + half, -60, y + 0.05, z - half, z + half, (s) => {
+      if (s.tag !== 'wall' && s.y1 <= y + 0.05 && s.y1 > top) top = s.y1;
+    });
+    return top;
+  }
+}
+
+export const overlap = (a: Body, b: Body, pad = 0) =>
+  Math.abs(a.pos.x - b.pos.x) < a.half + b.half + pad &&
+  Math.abs(a.pos.z - b.pos.z) < a.half + b.half + pad &&
+  a.pos.y < b.pos.y + b.height + pad &&
+  b.pos.y < a.pos.y + a.height + pad;

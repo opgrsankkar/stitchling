@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#2b2230" />
+    <title>Stitchling</title>
+    <link rel="icon" href="/favicon.svg" />
+  </head>
+  <body data-mode="title">
+    <canvas id="view" aria-label="Stitchling game view"></canvas>
+
+    <div id="hud" aria-live="off">
+      <div class="side">
+        <div class="tag" id="buttons" title="Buttons"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="#f0ae2d"/><circle cx="16" cy="16" r="9.500" fill="none" stroke="#c98412" stroke-width="1.600"/><g fill="#6a3c12"><circle cx="13" cy="13" r="1.800"/><circle cx="19" cy="13" r="1.800"/><circle cx="13" cy="19" r="1.800"/><circle cx="19" cy="19" r="1.800"/></g></svg><b>00</b></div>
+        <div class="tag slots" id="golds" title="Star buttons"><i></i><i></i><i></i></div>
+      </div>
+      <div class="side">
+        <button class="tag" id="btn-pause" aria-label="Pause"><svg viewBox="0 0 32 32"><rect x="8" y="6" width="6" height="20" rx="2" fill="currentColor"/><rect x="18" y="6" width="6" height="20" rx="2" fill="currentColor"/></svg></button>
+      </div>
+    </div>
+    <div id="pops"></div>
+    <div id="banner"><strong></strong><span></span></div>
+
+    <section class="screen title" data-screen="title">
+      <h1 aria-label="Stitchling"></h1>
+      <button class="primary" id="btn-play">Play</button>
+      <nav id="levels" aria-label="Levels"></nav>
+      <dl class="keys padkeys">
+        <div><dt><kbd>Left stick</kbd></dt><dd>Move</dd></div>
+        <div><dt><kbd>A</kbd></dt><dd>Jump</dd></div>
+        <div><dt><kbd>X</kbd></dt><dd>Hand</dd></div>
+      </dl>
+      <dl class="keys altkeys">
+        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div>
+        <div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
+        <div><dt><kbd>E</kbd></dt><dd>Hand</dd></div>
+      </dl>
+    </section>
+
+    <section class="screen" data-screen="pause" hidden>
+      <div class="card">
+        <h2>Paused</h2>
+        <button class="primary" id="btn-resume">Resume</button>
+        <button id="btn-restart">Restart level</button>
+        <button id="btn-tools">Playtest tools</button>
+        <button id="btn-title">Quit to title</button>
+        <div class="settings">
+          <label>Graphics<select id="set-quality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label>Music<input type="range" id="set-music" min="0" max="100" /></label>
+          <label>Effects<input type="range" id="set-sfx" min="0" max="100" /></label>
+        </div>
+        <p class="hint"><kbd>C</kbd> camera angle <kbd>M</kbd> mute <kbd>`</kbd> playtest tools</p>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="win" hidden>
+      <div class="card">
+        <h2 id="res-name"></h2>
+        <div class="slots big" id="res-golds"><i></i><i></i><i></i></div>
+        <dl class="results">
+          <div><dt>Buttons</dt><dd id="res-buttons">0</dd></div>
+        </dl>
+        <button class="primary" id="btn-win-again">Play again</button>
+        <button id="btn-win-title">Title screen</button>
+      </div>
+    </section>
+
+    <aside id="playtest" hidden>
+      <h3>Playtest</h3>
+      <pre id="pt-stats"></pre>
+      <div id="pt-warps"></div>
+      <label><input type="checkbox" id="pt-god" /> Can't be bumped</label>
+      <label><input type="checkbox" id="pt-hit" /> Show colliders</label>
+      <button id="pt-kits">Bring out knitting kits</button>
+      <button id="pt-form">Cycle power-up</button>
+      <button id="pt-reset">Put everything back</button>
+    </aside>
+
+    <div id="touch" hidden>
+      <div data-stick><span></span></div>
+      <div class="pad">
+        <button data-act="use" aria-label="Hand"><svg viewBox="0 0 48 48"><ellipse cx="13" cy="26" rx="5" ry="9" transform="rotate(-38 13 26)" fill="#fffaf0"/><rect x="15" y="7" width="20" height="32" rx="10" fill="#fffaf0"/></svg></button>
+        <button data-act="jump" class="big" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M24 7 40 25H30V40H18V25H8Z" fill="#fffaf0"/></svg></button>
+      </div>
+    </div>
+
+    <div id="loading"><p>Threading the needle…</p></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
