@@ -4,10 +4,11 @@ import { arc, HALF, line, pitsOf, type FoodDef, type GroundDef, type LevelData, 
 /**
  * "The Knitting Basket", level 3 of The Big Unravel.
  *
- * The kitten bats the shell off a snail. It rolls through the knitting basket and picks up
- * every loose strand on the way, so by the time the hero finds it, it is far too big. The
- * hero rolls it home. All the way the stray yarn comes off, and never goes back on: the ball
- * gets smaller, and the yarn it leaves is what the hero uses.
+ * It opens at the far end, at a snail's home. The kitten bats the shell off the snail, and it
+ * hops back through the whole level and picks up every loose strand on the way, so by the time
+ * it comes down near the hero it is far too big. The hero rolls it home. All the way the stray
+ * yarn comes off, and never goes back on: the ball gets smaller, and the yarn it leaves is what
+ * the hero uses.
  *
  *   1. Slopes. Pushed straight, the ball goes up. Steered off to one side, it slips past the
  *      hero and rolls back down. First a wide one, later a narrow one with a bend in it.
@@ -121,9 +122,8 @@ const shell: ShellDef = {
     { x: 160.4, z: 2.9, color: C.leaf },
     { x: 199.6, z: 2.9, color: C.lilac },
     // At home, waiting.
-    { x: 208.6, z: -2.4, color: C.mustard }, { x: 211.4, z: -2.8, color: C.berry }, { x: 214.2, z: -1.6, color: C.teal },
+    { x: 208.6, z: -2.4, color: C.mustard }, { x: 211.4, z: -2.8, color: C.berry }, { x: 216.2, z: 2.3, color: C.teal },
   ],
-  lost: [[75.4, -2.8, PILE], [129, -2.8, BASKET], [213.4, 0.9, 0]],
   rests: [[53, 0, 0], [77, -1, PILE], [98, -0.6, 0], [126.6, 0.7, BASKET], [136, -1, BASKET], [160.5, 0.6, 0], [181, -0.6, LAST], [195, 0, 0], [207.5, 0.2, 0]],
 };
 
@@ -132,7 +132,7 @@ export const LEVEL3: LevelData = {
   friend: 'snail',
   start: { x: 2.5, y: 0, z: 0 },
   ground, pits: pitsOf(ground).map((p, i) => ({ ...p, ...rips[i] })), food, shell,
-  thread: 23,
+  thread: 219,
   end: 219,
   halfway: { x: 104.4, z: 2.7 },
   lawns: [{ x0: 33, x1: 45, z0: -9.2, z1: -HALF }, { x0: 97, x1: 111, z0: -9.2, z1: -HALF }, { x0: 181, x1: 194.6, z0: -9.2, z1: -HALF }],
@@ -170,7 +170,8 @@ export const LEVEL3: LevelData = {
     { x: 158.6, z: -4.5, pic: 'uphill' },
     { x: 198.4, z: -4.5, pic: 'squeeze' },
   ],
-  kitten: [{ kind: 'boop', from: 2.8, x: 8.8, y: 0, z: 0.7 }],
+  // At the snail's home, at the very end: that is where the level opens.
+  kitten: [{ kind: 'boop', from: 2.8, x: 214.6, y: 0, z: 0.7, flip: true }],
   tails: [{ x: 57, z: -7.2 }, { x: 114.6, z: -7.4 }, { x: 162, z: -7.4 }],
   goodbye: { x: 212.4, z: -6.6 },
   warps: [

@@ -112,11 +112,18 @@ export class Kitten {
     if (a.kind === 'boop') {
       this.launched = -1;
       if (this.friend) this.friend.root.visible = false;
-      // Unless the shell is on its way there by itself already.
-      else if (this.playing === null || this.playing.t < BOOP.hit) this.game.basket?.settle();
       this.bait.copy(BAIT[2]);
       this.twitch = 0;
     }
+  }
+
+  /** Nobody is watching any more: it is gone, and the thread lies where it left it. */
+  stop() {
+    this.beat = LEVEL.kitten.length;
+    this.playing = null;
+    this.peek = this.twitch = 0;
+    this.bait.copy(BAIT[2]);
+    this.paw.root.visible = false;
   }
 
   /** The tail waves goodbye at the end of the level. */
@@ -214,8 +221,8 @@ export class Kitten {
     n.bend = lerp(n.bend, k.bend ?? 1.6, ease(26));
     // The rest of the kitten is high above and behind, out of sight.
     const back = upright(at) ? 0.1 : 1;
-    n.shoulder.set(at.x - 3, at.y + 27, at.z - 17 * back);
-    n.elbow.set(n.wrist.x * 0.7 + at.x * 0.3 + 4.4, n.wrist.y + 8.5, n.wrist.z - 2.6 * back);
+    n.shoulder.set(at.x - 3 * way(at), at.y + 27, at.z - 17 * back);
+    n.elbow.set(n.wrist.x * 0.7 + at.x * 0.3 + 4.4 * way(at), n.wrist.y + 8.5, n.wrist.z - 2.6 * back);
   }
 
   /** Before the paw comes down, the shadow of a head and two ears slides over the quilt, and tilts. */
@@ -226,7 +233,7 @@ export class Kitten {
     if (!this.shade.root.visible) return;
     const t = this.game.time;
     const off = (1 - here) * 15;
-    this.shade.pose(5.4 + off * 0.8, 0.6 - off, this.game.stage.yaw, 0.28 * Math.sin(t * 1.7) * here, Math.max(0, Math.sin(t * 5)) ** 6);
+    this.shade.pose(this.playing!.at.x - 3.4 + off * 0.8, 0.6 - off, this.game.stage.yaw, 0.28 * Math.sin(t * 1.7) * here, Math.max(0, Math.sin(t * 5)) ** 6);
   }
 
   animate(dt: number) {
@@ -241,11 +248,17 @@ export class Kitten {
 /** Whether the friend is there at the start, to be booped away. */
 const BOOPS = LEVEL.kitten.some((k) => k.kind === 'boop');
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const way = (a: Act) => (a.flip ? -1 : 1);
+/** The boop was made for the start of level 1. This is where the same spot is in this level, which may play it the other way round. */
+function along(x: number) {
+  const b = LEVEL.kitten.find((k) => k.kind === 'boop');
+  return b ? b.x + (x - 8.8) * way(b) : x;
+}
 /** Where the friend stands at the start, before the boop. */
-const FRIEND = { x: 12.6, z: 0.9 };
+const FRIEND = { x: along(12.6), z: 0.9 };
 /** Where the lasting part of the loose thread begins, and where its twitching end lies: at first, and after each pounce. */
-const THREAD = 10.8;
-const BAIT = [v(8.7, 0, 1.3), v(10, 0, 1.9), v(11.9, 0, 1.7)];
+const THREAD = along(10.8);
+const BAIT = [v(along(8.7), 0, 1.3), v(along(10), 0, 1.9), v(along(11.9), 0, 1.7)];
 
 // ----------------------------------------------------------------- key poses
 
@@ -326,6 +339,9 @@ const PAT_KEYS: Key[] = [
 ];
 const keysOf = (a: Act): Key[] => {
   const keys = { boop: BOOP_KEYS, pop: POP_KEYS, pat: PAT_KEYS }[a.kind];
+  const flip = ([x, y, z]: V3): V3 => [-x, y, z];
+  // The other way round, but its pads still turn to the camera.
+  if (a.flip) return keys.map((k) => ({ ...k, at: flip(k.at), toes: flip(k.toes), pads: k.pads === SHOW ? SHOW : flip(k.pads) }));
   return upright(a) ? keys.map((k) => ({ ...k, at: [k.at[0], k.at[1], k.at[2] * 0.2] })) : keys;
 };
 /** Buttons hang in an arc over the middle of two of the rips. There the arm comes straight down in front of them. */

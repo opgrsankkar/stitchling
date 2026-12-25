@@ -116,9 +116,17 @@ export class Yarn extends Entity {
   begin() {
     if (this.mode !== 'away') return;
     this.mode = 'free';
-    this.root.visible = true;
     this.body.pos.set(this.def.start.x, 0, this.def.start.z);
+    this.wind(this.def.size, 0);
     this.trail.cut();
+  }
+  /** In the first scene it winds itself up instead: this big by now, and turning. */
+  wind(r: number, turn: number) {
+    const was = this.layer;
+    this.r = r;
+    if (this.layer !== was) this.dress();
+    this.root.visible = true;
+    this.figure.rotateOnWorldAxis(axis.set(0, 0, 1), turn);
   }
 
   /** A shove: it rolls a little way. */

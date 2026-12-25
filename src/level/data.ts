@@ -59,8 +59,6 @@ export interface ShellDef {
   hoop: { x: number; z: number; r: number };
   home: { x: number; z: number };
   snails: SnailDef[];
-  /** Where the snail without a shell turns up on the way, always ahead of the hero: x, z, y. */
-  lost: [number, number, number][];
   /** Good places to put the ball back if it is ever lost: x, z, y. */
   rests: [number, number, number][];
 }
@@ -100,7 +98,7 @@ export interface LevelData {
   shell?: ShellDef;
   /** Where the loose thread leaves the path, if it does not lead to the zip. */
   thread?: number;
-  kitten: { kind: 'boop' | 'pop' | 'pat'; from: number; x: number; y: number; z: number }[];
+  kitten: { kind: 'boop' | 'pop' | 'pat'; from: number; x: number; y: number; z: number; /** From right to left instead. */ flip?: boolean }[];
   tails: { x: number; z: number }[];
   goodbye: { x: number; z: number };
   /** Playtest warps, one per beat: name, x, z, and the height if it is up on something. */

@@ -125,6 +125,7 @@ export class Game {
     this.mode = 'play';
     this.resetLevel();
     this.openIris();
+    this.basket?.open();
     this.updateMusic();
     this.hud.show(null);
     this.hud.banner(LEVEL.name, '');
@@ -161,6 +162,7 @@ export class Game {
 
   warp(x: number, z: number, y = 0) {
     this.scripts = [];
+    this.basket?.cut();
     this.zip?.release();
     this.setZone(z > 100);
     this.player.mode = 'play';
@@ -540,7 +542,7 @@ export class Game {
 
   // ------------------------------------------------------------------- camera
 
-  private camTarget() {
+  camTarget() {
     const p = this.player.body.pos;
     if (this.inPocket) {
       const wide = innerWidth / innerHeight > 1.25;
@@ -562,11 +564,12 @@ export class Game {
   private moveCamera(dt: number) {
     const p = this.player;
     const b = p.body;
+    const shot = this.basket?.shot;
     if (this.mode === 'title') this.stage.focus.set((innerWidth < innerHeight ? 4.6 : 9.5) + Math.sin(this.time * 0.12) * 1.2, 1.7, 0);
     else {
       this.toppleT -= dt;
       const peek = this.toppleT > 0 ? clamp(this.topple - b.pos.x - 3, 0, 4) : 0;
-      this.look = damp(this.look, 1.7 + clamp(b.vel.x * 0.3, -2.2, 2.4) + this.kitten.peek + (this.basket?.peek ?? 0) + peek, 1.8, dt);
+      this.look = damp(this.look, 1.7 + clamp(b.vel.x * 0.3, -2.2, 2.4) + this.kitten.peek + peek, 1.8, dt);
       // Follow height only when the hero lands or strays, so jumps feel weighty.
       this.lift = damp(this.lift, this.view()[1], 1.8, dt);
       const y = b.pos.y;
@@ -575,15 +578,16 @@ export class Game {
       else if (y > this.camY + 3.6) want = y - 3.6;
       else if (y < this.camY) want = y;
       this.camY = damp(this.camY, Math.max(-0.6, want), b.grounded ? 4.2 : 6.5, dt);
-      const t = this.camTarget();
       const f = this.stage.focus;
+      const t = shot?.at ?? this.camTarget();
+      if (shot) f.copy(t);
       f.x = damp(f.x, t.x, 7, dt);
       f.y = damp(f.y, t.y, 9, dt);
       f.z = damp(f.z, t.z, 5, dt);
     }
-    this.stage.zoom = damp(this.stage.zoom, this.inPocket ? 1.12 : this.mode === 'title' ? 0.92 : this.basket?.scene ? 0.7 : Math.max(this.view()[0], this.toppleT > 0 ? 1 + clamp((this.toppleH - 3) * 0.12, 0, 0.5) : 1), this.inPocket ? 5 : 2.2, dt);
-    const c = p.body.pos.clone();
-    c.y += 0.6;
+    this.stage.zoom = damp(this.stage.zoom, this.inPocket ? 1.12 : this.mode === 'title' ? 0.92 : shot ? shot.zoom : this.basket?.scene ? 0.7 : Math.max(this.view()[0], this.toppleT > 0 ? 1 + clamp((this.toppleH - 3) * 0.12, 0, 0.5) : 1), this.inPocket ? 5 : 2.2, dt);
+    const c = (shot?.at ?? p.body.pos).clone();
+    if (!shot) c.y += 0.6;
     this.stage.toScreen(c, this.stage.irisCentre);
     this.stage.irisCentre.set(clamp(this.stage.irisCentre.x, 0.1, 0.9), clamp(this.stage.irisCentre.y, 0.12, 0.88));
     this.stage.updateCamera(dt);
@@ -627,7 +631,8 @@ export class Game {
         s.scale.setScalar((this.player.big ? 1.15 : 0.92) * (1 + Math.min(0.35, up * 0.07)));
         (s.material as THREE.MeshBasicMaterial).opacity = up < 0.05 ? 0.35 : 0.62;
       }
-      for (const e of this.entities) if (Math.abs(e.body.pos.x - b.pos.x) < 34) e.animate(dt, this);
+      const here = this.basket?.shot?.at.x ?? b.pos.x;
+      for (const e of this.entities) if (Math.abs(e.body.pos.x - here) < 34) e.animate(dt, this);
       this.level.animate(this.time);
       this.pocket.animate(dt, this.stage.yaw);
       this.mending.animate(dt);

@@ -28,11 +28,11 @@ const browser = await chromium.launch({
 const errors = [];
 const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'quality', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
   'biscuits', 'climb', '2walk', '2run', '2right45', '2right27', '2child1', '2child2', '2child3', '2child4', '2child5',
-  'shell', 'slopes', 'thread', 'hoop', 'drops', 'shoves', 'behind', '3walk', '3run', '3child1', '3child2', '3child3', '3child4', '3child5'];
+  'opening', 'shell', 'slopes', 'thread', 'hoop', 'drops', 'shoves', 'behind', '3walk', '3run', '3child1', '3child2', '3child3', '3child4', '3child5'];
 /** Parts that play level 2. */
 const second = (part) => part === 'biscuits' || part === 'climb' || part.startsWith('2');
 /** Parts that play level 3. */
-const third = (part) => ['shell', 'slopes', 'thread', 'hoop', 'drops', 'shoves', 'behind'].includes(part) || part.startsWith('3');
+const third = (part) => ['opening', 'shell', 'slopes', 'thread', 'hoop', 'drops', 'shoves', 'behind'].includes(part) || part.startsWith('3');
 const picked = process.argv.slice(2).filter((a) => ALL.includes(a));
 const PARTS = picked.length ? picked : ALL;
 
@@ -48,6 +48,8 @@ async function runPart(part) {
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`[${part}] ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`[${part}] ${m.text()}`));
+  // Somebody may be playing on this computer: their controller is not for the bots. The gamepad part brings its own.
+  await context.addInitScript(() => { navigator.getGamepads = () => []; });
   // A save from before right was always screen right.
   if (part === 'steer') await context.addInitScript(() => localStorage.setItem('stitchling', JSON.stringify({ controls: 'path', music: 0.4 })));
   // A part that breaks counts as one failure and leaves the others running.
@@ -911,6 +913,39 @@ async function suite(part) {
       fresh(5); clear(); setBall(196, 1.5, 0, 1); place(201, 0); go(1, 0); const a = run(3, () => pos.x > 204.5); go(-1, 0); const b = run(3, () => pos.x < 201.5); keys(0, 0); check('the hero can always walk through, there and back', a && b, n1(pos.x));
     }
 
+    const has = () => K.lost.shell.visible;
+    if (part === 'opening') {
+      // --- the opening scene: at the snail's home, at the far end, and then back to the hero with the camera
+      const focus = g.stage.focus, HOME = K.def.home.x;
+      /** Whole frames, camera and all, as a player gets them. Only the drawing is left out. */
+      g.stage.render = () => {};
+      const film = (sec, until, each) => { for (let t = 0; t < sec; t += 1 / 60) { g.frame(1 / 60); each?.(t); if (until?.()) return true; } return !until; };
+      const tidy = () => ball().mode === 'free' && ball().root.visible && ball().r === 1.5 && Math.abs(at().x - 53) < 0.1 && !K.shell.visible && !has() && !K.shot && p.mode === 'play' && pos.x < 3 && Math.abs(focus.x - g.camTarget().x) < 0.6 && !g.kitten.paw.root.visible;
+      const state = () => `${where()}, hero ${p.mode} at ${n1(pos.x)}, camera ${n1(focus.x)}`;
+      g.newGame(); keys(1, 0, 'run', 'jump'); film(1.5);
+      check('it opens at the snail\'s home, at the end of the level', Math.abs(focus.x - HOME) < 2 && Math.abs(K.lost.root.position.x - HOME) < 0.1 && has() && ball().mode === 'away' && !ball().root.visible, state());
+      check('the kitten bats the shell off the snail', film(6, () => K.flown >= 0) && !has() && K.shell.visible && Math.abs(focus.x - HOME) < 2, state());
+      const sizes = []; let jerk = 0, back = 0, gone = 0, cam = focus.x;
+      const follow = () => { jerk = Math.max(jerk, Math.abs(focus.x - cam)); back = Math.max(back, focus.x - cam); cam = focus.x; };
+      film(8, () => K.flown < 0, () => { follow(); if (ball().root.visible && sizes.at(-1) !== ball().r) sizes.push(ball().r); const s = K.shell.position.clone(); if (K.flown >= 0) { g.stage.toScreen(s, s); if (s.x < 0.03 || s.x > 0.97) gone++; } });
+      check('it flies back through the level, and winds up more yarn all the way', sizes.length > 60 && sizes[0] < 0.75 && sizes.at(-1) === 1.5 && sizes.every((r, i) => !i || r >= sizes[i - 1]) && Math.abs(at().x - 53) < 0.1, `${n2(sizes[0])} to ${n2(sizes.at(-1))}`);
+      check('the camera keeps it in the picture', !gone, `out of it for ${gone} frames`);
+      check('the hero waits for that, whatever is pressed', p.mode === 'scene' && Math.abs(pos.x - 2.5) < 0.01 && !!K.shot, state());
+      keys(0, 0); film(5, () => p.mode === 'play', follow);
+      check('then the camera swings back to the hero, and off they go', tidy(), state());
+      check('without a jolt', jerk < 1.6 && back < 0.05, `at most ${n2(jerk)} tiles a frame, ${n2(back)} the other way`);
+      keys(1, 0); film(0.5); check('who does as they are told again', pos.x > 3.5, n1(pos.x)); keys(0, 0); follow();
+      place(HOME - 6, 0); film(2); check('the snail waits at home, sad without it', K.lost.pose === 'sad' && Math.abs(K.lost.root.position.x - HOME) < 3 && !has(), K.lost.pose);
+      // Watched once, it can be jumped, but not by the press that started the level.
+      const jumped = []; for (const t of [0.6, 1.5, 3.2, 4.4, 5.5, 7, 9]) { g.newGame(); keys(0, 0); film(t); if (p.mode !== 'scene') jumped.push(`over by ${t}`); keys(0, 0, 'jump'); film(0.03); keys(0, 0); film(0.1); if (!tidy()) jumped.push(`${t}: ${state()}`); film(2); if (!tidy() || !p.body.grounded) jumped.push(`${t}, later: ${state()}`); }
+      check('whoever has seen it can jump it at any time', !jumped.length, jumped.join(' | '));
+      g.newGame(); keys(0, 0, 'jump'); film(1.5); check('but not with the press that started the level', p.mode === 'scene' && !!K.shot, state()); keys(0, 0);
+      g.pause(true); const held0 = JSON.stringify([focus.x, K.lost.root.position.x, g.kitten.now.wrist]); film(1); const still = held0 === JSON.stringify([focus.x, K.lost.root.position.x, g.kitten.now.wrist]); g.pause(false); film(14, () => p.mode === 'play');
+      check('it stops for a pause, and goes on after it', still && tidy(), state());
+      const again = []; for (const t of [1, 3.2, 4.5, 6, 8]) { g.newGame(); film(t); g.newGame(); film(0.05); if (!has() || ball().mode !== 'away' || ball().root.visible || K.shell.visible || Math.abs(focus.x - HOME) > 2) again.push(`${t}: ${state()}`); if (!film(14, () => p.mode === 'play') || !tidy()) again.push(`${t}, after: ${state()}`); }
+      check('and starting over in the middle of it starts it over', !again.length, again.join(' | '));
+    }
+
     if (part === 'shell') {
       // --- the level itself
       fresh(5); const solids = g.world.solids.size, wall = JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort());
@@ -918,16 +953,6 @@ async function suite(part) {
       sweep();
       const hang = [...g.world.solids].filter((s) => s.tag !== 'wall' && !s.ref && s.y0 > 0.01 && g.world.floorBelow((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, 0.1, s.y0 + 0.02) < s.y0 - 0.1);
       check('nothing solid floats in the air', !hang.length, hang.length);
-
-      // --- the opening scene
-      g.newGame(); keys(0, 0); const has = () => K.lost.shell.visible;
-      run(0.5); const before = has() && ball().mode === 'away' && !ball().root.visible; run(6, () => K.flown >= 0); const hit = !has() && K.shell.visible;
-      let far = 0, yarn = 0; run(6, () => K.flown < 0, () => { far = Math.max(far, K.shell.position.x); yarn = Math.max(yarn, K.fluff.filter((f) => f.visible).length); });
-      check('the kitten bats the shell off the snail', before && hit); check('it bounces off and picks up yarn as it goes', far > 40 && yarn === 3, `${yarn} colours, to x ${n1(far)}`);
-      check('and is a huge ball by the time it lies still', ball().mode === 'free' && ball().root.visible && ball().r === 1.5 && Math.abs(at().x - 53) < 0.1 && !K.shell.visible);
-      for (let i = 0; i < 120; i++) g.frame(1 / 60); check('the snail is sad without it', K.lost.pose === 'sad', K.lost.pose);
-      for (const to of [6, 14, 49]) { g.newGame(); run(0.1); place(to, 0); run(1.5); check(`a child who is at ${to} already misses nothing`, ball().mode === 'free' || run(5, () => ball().mode === 'free'), ball().mode); }
-      g.newGame(); keys(1, 0, 'run'); start(); check('nor one who sets off at once', run(25, () => pos.x > 48, () => walk(1, (1.6 - pos.z) * 0.5, 'run')) && ball().mode === 'free', where());
 
       // --- snails
       const snails = () => g.entities.filter((e) => e.glad !== undefined);
@@ -938,10 +963,8 @@ async function suite(part) {
       check('a pat gets a button out of one, once', one === 1 && g.buttons === 1, `${one}, then ${g.buttons}`);
       place(s.body.pos.x, s.body.pos.z); run(0.3); check('it hides when somebody comes too near', s.hide > 0); place(44, 0, 3); run(1.5); check('and comes out again', s.hide <= 0);
       check('and is never in the way', (() => { place(47.6, -2.8); go(1, 0); const ok = run(2, () => pos.x > 51); keys(0, 0); return ok; })());
-      // The one without a shell is always a bit ahead, and never seen to jump there.
-      fresh(5); let seen = 0, was = K.lost.root.position.x; const spots = new Set(); start();
-      run(200, () => K.scene, () => { drive(); const x = K.lost.root.position.x; if (x !== was && (Math.abs(x - pos.x) < 17 || Math.abs(was - pos.x) < 17)) seen++; if (Math.abs(x - pos.x) < 12) spots.add(Math.round(x)); was = x; });
-      check('the snail without a shell turns up along the way, and is home in time', spots.size >= 4 && spots.has(213) && !seen, [...spots].join(', '));
+
+      fresh(5); start(); run(200, () => K.scene, () => drive());
 
       // --- the ending scene
       const q = K; let least = 9; keys(1, 0, 'jump'); run(30, () => g.mode === 'win', () => { if (q.scene) least = Math.min(least, ball().r); }); keys(0, 0);
@@ -997,7 +1020,7 @@ async function suite(part) {
 
       // --- and it can all be put back
       fresh(5); start(); run(60, () => at().x > 130, () => drive()); g.newGame(); run(0.1);
-      check('a new game puts everything back', ball().mode === 'away' && ball().r === 1.5 && !K.launcher.hanging && has() && !K.trail.laid && K.spot === -1 && g.entities.filter((e) => e.fetched !== undefined).length === 1);
+      check('a new game puts everything back', ball().mode === 'away' && ball().r === 1.5 && !K.launcher.hanging && has() && !K.trail.laid && !!K.shot && g.entities.filter((e) => e.fetched !== undefined).length === 1);
       for (let i = 0; i < 3; i++) g.newGame(); check('and leaves nothing behind', g.world.solids.size === solids && JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort()) === wall, `${g.world.solids.size} of ${solids} solids`);
     }
 
