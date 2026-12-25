@@ -10,7 +10,7 @@ import { Playtest } from './ui/playtest';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
-interface Settings { quality: 'auto' | Quality; music: number; sfx: number }
+interface Settings { quality: 'auto' | Exclude<Quality, 'least'>; music: number; sfx: number }
 const defaults: Settings = { quality: 'auto', music: 0.6, sfx: 0.8 };
 const load = (): Settings => {
   try {
@@ -58,7 +58,11 @@ async function boot() {
   q.value = settings.quality;
   m.value = `${settings.music * 100}`;
   s.value = `${settings.sfx * 100}`;
-  q.onchange = () => { settings.quality = q.value as Settings['quality']; apply(); };
+  q.onchange = () => {
+    settings.quality = q.value as Settings['quality'];
+    if (settings.quality === 'auto') game.stage.setQuality('high'); // start over and find the level again
+    apply();
+  };
   m.oninput = () => { settings.music = +m.value / 100; apply(); };
   s.oninput = () => { settings.sfx = +s.value / 100; apply(); game.audio.fx('coin'); };
   apply();
@@ -104,8 +108,6 @@ async function boot() {
   hud.show('title');
   document.body.classList.add('ready');
 
-  // Auto quality: step down if the first seconds of play run slow.
-  let slow = 0;
   let last = performance.now();
   const loop = (now: number) => {
     // The first timestamp can predate `last`: it marks when the frame began.
@@ -115,13 +117,7 @@ async function boot() {
     if (game.input.take('debug')) playtest.toggle();
     game.frame(dt);
     playtest.update(raw);
-    if (settings.quality === 'auto' && raw < 0.25 && !game.input.script) {
-      slow = Math.max(0, slow + (raw > 0.0215 ? 1 : -1.2));
-      if (slow > 100 && game.stage.quality !== 'low') {
-        slow = 0;
-        game.stage.setQuality(game.stage.quality === 'high' ? 'medium' : 'low');
-      }
-    }
+    if (settings.quality === 'auto' && !game.input.script) game.stage.autoQuality(raw);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

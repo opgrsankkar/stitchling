@@ -15,7 +15,7 @@ npm run playtest   # automated mechanics checks plus full runs of both levels by
 
 `npm run playtest` uses installed Chrome. Set `CHROME_PATH` for another Chromium, or
 run some parts with `npm run playtest -- zip steer`: `hands`, `mend`, `ribbon`,
-`pocket`, `oops`, `bounds`, `steer`, `zip`, `kitten`, `gamepad`, `touch`, `phone`, and the bots that play the whole level,
+`pocket`, `oops`, `bounds`, `steer`, `zip`, `kitten`, `gamepad`, `touch`, `phone`, `quality`, and the bots that play the whole level,
 `walk`, `run`, `right45`, `right27` (only hold right, at each camera angle) and `child1`
 to `child3`. The `child` bots play like a small child: mostly holding right, wandering,
 and mashing at random. `child1` only ever uses the stick and the jump button. `biscuits`
@@ -45,6 +45,13 @@ speed. The edge cannot be walked off.
 Touch devices get an on-screen stick, a jump button and a hand button. Tapping Play,
 Restart or Resume on a phone fills the screen, except on iPhones, where Safari does not allow it. Menus work with
 the d-pad or stick: A selects, B closes the pause menu, left/right adjusts a setting.
+
+## Graphics
+
+Auto starts at High and steps down until the game holds 60 frames a second. Low draws at
+most 720 lines, leaves out the sheen on cloth and redraws shadows every other frame. Auto
+can go one step further, to 540 lines. Text and menus stay sharp. The steps are
+`SHARPNESS` in `src/render/stage.ts`.
 
 ## Mistakes
 

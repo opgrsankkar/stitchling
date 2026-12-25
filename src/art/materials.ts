@@ -45,6 +45,25 @@ export interface FabricOpts {
 }
 
 const cache = new Map<string, THREE.MeshPhysicalMaterial>();
+/** Every fabric with a sheen, and how strong it is. */
+const sheens = new Map<THREE.MeshPhysicalMaterial, number>();
+let sheenOn = true;
+
+/** The soft glow of cloth is pretty but costly, so slow machines go without. */
+export function setSheen(on: boolean) {
+  if (on === sheenOn) return;
+  sheenOn = on;
+  for (const [m, sheen] of sheens) m.sheen = on ? sheen : 0;
+}
+
+/** A private copy that keeps following `setSheen`, which a plain clone would not. */
+export function cloneFabric(m: THREE.MeshPhysicalMaterial): THREE.MeshPhysicalMaterial {
+  const copy = m.clone();
+  const sheen = sheens.get(m);
+  if (sheen !== undefined) sheens.set(copy, sheen);
+  return copy;
+}
+
 const defaultTile: Record<FabricKind, number> = {
   knit: 1.7,
   rib: 1.6,
@@ -85,7 +104,8 @@ export function fabric(kind: FabricKind, color: THREE.ColorRepresentation, o: Fa
   });
   const sheen = o.sheen ?? (hard ? 0 : 0.55);
   if (sheen > 0) {
-    m.sheen = sheen;
+    sheens.set(m, sheen);
+    m.sheen = sheenOn ? sheen : 0;
     m.sheenRoughness = 0.55;
     m.sheenColor = base.clone().lerp(new THREE.Color('#fff1dc'), 0.45);
   }

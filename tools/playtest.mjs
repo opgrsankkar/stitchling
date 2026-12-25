@@ -23,7 +23,7 @@ const browser = await chromium.launch({
   args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
 });
 const errors = [];
-const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
+const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'quality', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
   'biscuits', '2walk', '2run', '2right45', '2right27', '2stick', '2child1', '2child2', '2child3'];
 /** Parts that play level 2. */
 const second = (part) => part === 'biscuits' || part.startsWith('2');
@@ -45,7 +45,7 @@ async function runPart(part) {
   // A save from before right was always screen right.
   if (part === 'steer') await context.addInitScript(() => localStorage.setItem('stitchling', JSON.stringify({ controls: 'path', music: 0.4 })));
   // A part that breaks counts as one failure and leaves the others running.
-  const results = await boot(page, part).then(() => (part === 'touch' ? touch(page) : part === 'phone' ? phone(page) : page.evaluate(suite, part))).catch((e) => [{ name: `${part} runs to the end`, ok: false, note: e.message.split('\n')[0] }]);
+  const results = await boot(page, part).then(() => (part === 'touch' ? touch(page) : part === 'phone' ? phone(page) : part === 'quality' ? quality(page) : page.evaluate(suite, part))).catch((e) => [{ name: `${part} runs to the end`, ok: false, note: e.message.split('\n')[0] }]);
   await context.close();
   console.log(`-- ${part}: ${results.length} checks in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   return results;
@@ -67,6 +67,40 @@ async function phone(page) {
   await settle();
   check('phone: Resume fills it again', await look(), true);
   return out;
+}
+
+/** Auto graphics settles where the game holds 60 frames a second. Fed made-up frame times. */
+async function quality(page) {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  return page.evaluate(() => {
+    const out = [];
+    const check = (name, ok, note = '') => out.push({ name, ok: !!ok, note: String(note) });
+    const g = window.game, s = g.stage, r = s.renderer;
+    g.input.script = { x: 0, y: 0, held: new Set() }; // the page's own frames leave quality alone
+    const run = (fps, seconds) => { for (let t = 0; t < seconds; t += 1 / fps) s.autoQuality(1 / fps); return s.quality; };
+    const from = (q) => s.setQuality(q);
+    const woolly = [];
+    s.scene.traverse((m) => m.isMesh && [m.material].flat().forEach((x) => x.sheen > 0 && woolly.push([x, x.sheen])));
+    const shadows = () => { let n = 0; for (let i = 0; i < 6; i++) { s.render(); n += r.shadowMap.autoUpdate || i % 2 === 0 ? 1 : 0; } return n; };
+
+    from('high');
+    check('auto: 60 frames a second keeps the best looks', run(60, 20) === 'high', s.quality);
+    run(45, 1.5); run(60, 5);
+    check('auto: so does one slow second', run(45, 1.5) === 'high', s.quality);
+    from('high');
+    check('auto: a steady 50 is not good enough', run(50, 4.5) === 'low', s.quality);
+    check('auto: once 60 is reached it stays there', run(60, 20) === 'low', s.quality);
+    from('high');
+    check('auto: a very slow machine gets there within 4 seconds', run(12, 4) === 'least', s.quality);
+    check('least: draws 540 lines', r.domElement.height === 540, r.domElement.height);
+    check('low: cloth has no sheen', woolly.length > 50 && woolly.every(([m]) => m.sheen === 0), woolly.length);
+    check('low: shadows are drawn every other frame', shadows() === 3);
+    from('low');
+    check('low: draws 720 lines', r.domElement.height === 720, r.domElement.height);
+    from('high');
+    check('high: full sharpness, sheen and shadows come back', r.domElement.height === 1080 && woolly.every(([m, v]) => m.sheen === v) && shadows() === 6, r.domElement.height);
+    return out;
+  });
 }
 
 /** Real finger taps on a tablet-sized page. */

@@ -1,12 +1,23 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { setSheen } from '../art/materials';
 import { clamp, damp } from '../core/math';
 
 const VIEW_NEAR = 1;
 const VIEW_FAR = 140;
 const CAM_DIST = 60;
 
-export type Quality = 'high' | 'medium' | 'low';
+/** `least` is only for auto: it is `low` with fewer pixels. */
+export type Quality = 'high' | 'medium' | 'low' | 'least';
+/** Most device pixels per CSS pixel, and most pixels along the short side of the screen. */
+const SHARPNESS: Record<Quality, [ratio: number, lines: number]> = {
+  high: [2, Infinity],
+  medium: [1.35, Infinity],
+  low: [1, 720],
+  least: [1, 540],
+};
+/** Auto aims for 60 frames a second. This leaves room for a late frame or two. */
+const AIM = 1 / 54;
 
 const quadVert = /* glsl */ `
 varying vec2 vUv;
@@ -178,6 +189,9 @@ export class Stage {
   private blurMat: THREE.ShaderMaterial;
   private finalMat: THREE.ShaderMaterial;
   private time = 0;
+  private oddFrame = false;
+  /** Auto quality: the stretch being timed, how many in a row ran slow, and a rest after a change. */
+  private auto = { t: 0, n: 0, slow: 0, rest: 1 };
   private halfW = 1;
   private halfH = 1;
 
@@ -230,7 +244,10 @@ export class Stage {
 
   setQuality(q: Quality) {
     this.quality = q;
-    const size = q === 'low' ? 1024 : 2048;
+    this.auto = { t: 0, n: 0, slow: 0, rest: 0.5 };
+    this.oddFrame = false; // the next frame draws the shadows, whatever happens below
+    setSheen(!this.frugal);
+    const size = this.frugal ? 1024 : 2048;
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       this.sun.shadow.map?.dispose();
@@ -239,17 +256,42 @@ export class Stage {
     this.resize();
   }
 
+  private get frugal() {
+    return this.quality === 'low' || this.quality === 'least';
+  }
+
+  /**
+   * Auto quality. Call with the real length of every frame, in seconds. Steps down until
+   * the game holds 60 frames a second: at once when far off, after three slow seconds
+   * when it is close, so that one hiccup does not cost any looks.
+   */
+  autoQuality(raw: number) {
+    const a = this.auto;
+    if (raw > 0.5 || this.quality === 'least') return; // that long is a hidden tab, not a slow frame
+    if (a.rest > 0) { a.rest -= raw; return; }
+    a.t += raw;
+    a.n++;
+    if (a.t < 1) return;
+    const mean = a.t / a.n;
+    a.t = a.n = 0;
+    a.slow = mean > AIM ? a.slow + 1 : 0;
+    if (a.slow < (mean > 1 / 40 ? 1 : 3)) return;
+    // Medium only differs from high on screens with small pixels.
+    const small = devicePixelRatio > SHARPNESS.medium[0];
+    this.setQuality(this.quality === 'low' ? 'least' : this.quality === 'high' && small ? 'medium' : 'low');
+  }
+
   resize() {
     const w = Math.max(1, innerWidth);
     const h = Math.max(1, innerHeight);
-    const cap = this.quality === 'high' ? 2 : this.quality === 'medium' ? 1.35 : 1;
-    const dpr = Math.min(devicePixelRatio || 1, cap);
+    const [ratio, lines] = SHARPNESS[this.quality];
+    const dpr = Math.min(devicePixelRatio || 1, ratio, lines / Math.min(w, h));
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     const W = Math.round(w * dpr);
     const H = Math.round(h * dpr);
     for (const t of [this.rt, this.aoA, this.aoB, this.blA, this.blB]) t?.dispose();
-    this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: this.quality === 'low' ? 2 : 4 });
+    this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: this.frugal ? 2 : 4 });
     this.rt.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
     const small = (k: number, type: THREE.TextureDataType = THREE.HalfFloatType) =>
       new THREE.WebGLRenderTarget(Math.max(1, Math.round(W * k)), Math.max(1, Math.round(H * k)), { type, depthBuffer: false });
@@ -327,11 +369,15 @@ export class Stage {
   render() {
     const r = this.renderer;
     r.info.reset();
+    // Redrawing the shadows is a second trip through the scene. Every other frame will do.
+    this.oddFrame = !this.oddFrame;
+    r.shadowMap.autoUpdate = !this.frugal;
+    r.shadowMap.needsUpdate = this.oddFrame;
     r.setRenderTarget(this.rt);
     r.clear();
     r.render(this.scene, this.camera);
 
-    const useAO = this.quality !== 'low';
+    const useAO = !this.frugal;
     const b = this.blurMat.uniforms;
     if (useAO) {
       const a = this.aoMat.uniforms;

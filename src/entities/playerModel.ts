@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp, dampAngle, smooth } from '../core/math';
 import { button, mesh, pomGeo } from '../art/geo';
-import { C, fabric, thread, type FabricOpts } from '../art/materials';
+import { C, cloneFabric, fabric, thread, type FabricOpts } from '../art/materials';
 
 export interface Pose {
   speed: number; // 0..1.6, 1 = full walk
@@ -175,7 +175,7 @@ export class PlayerModel {
     const o = (repeat: [number, number]): FabricOpts => ({ repeat });
     this.skin = fabric('knit', '#efcf9c', { repeat: [2.6, 1.3], unique: true, sheen: 0.8 });
     this.baseSkin = this.skin.color.clone();
-    const limb = this.skin.clone();
+    const limb = cloneFabric(this.skin);
     limb.map = limb.map!.clone();
     limb.normalMap = limb.normalMap!.clone();
     limb.map.repeat.set(1, 0.7);
