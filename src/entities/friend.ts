@@ -3,7 +3,8 @@ import { damp, dampAngle } from '../core/math';
 import { button, mesh } from '../art/geo';
 import { C, fabric, thread } from '../art/materials';
 
-export type FriendKind = 'rabbit' | 'mouse';
+/** The snail is made in `snail.ts`. */
+export type FriendKind = 'rabbit' | 'mouse' | 'snail';
 export type FriendPose = 'idle' | 'wave' | 'run' | 'fly' | 'hug' | 'cheer';
 
 /**

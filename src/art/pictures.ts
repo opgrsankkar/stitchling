@@ -8,7 +8,7 @@ import { C, fabric } from './materials';
  * Pictograms. Most players cannot read, so every hint is a drawing: on cardboard
  * signs along the path, and in speech bubbles.
  */
-export type Picture = 'move' | 'jump' | 'punch' | 'bop' | 'pocket' | 'gap' | 'float' | 'friend' | 'zip' | 'bridge' | 'topple' | 'stack';
+export type Picture = 'move' | 'jump' | 'punch' | 'bop' | 'pocket' | 'gap' | 'float' | 'friend' | 'zip' | 'bridge' | 'topple' | 'stack' | 'shell' | 'roll' | 'uphill' | 'launch' | 'climb' | 'squeeze' | 'back';
 export type Device = 'pad' | 'keys' | 'touch';
 
 type Ctx = CanvasRenderingContext2D;
@@ -115,6 +115,55 @@ function purse(c: Ctx, x: number, y: number, s: number) {
     for (const d of [-1, 1]) blob(c, C.butter, () => c.roundRect(x - Math.cos(a) * s * 0.8 - 5, y - s * 0.28 + d * Math.sin(a) * s * 0.34 - 6, 10, 12, 3), 3);
   }
 }
+/** A ball of yarn. */
+function yarn(c: Ctx, x: number, y: number, r: number, color: string, line = 8) {
+  blob(c, color, () => c.arc(x, y, r, 0, 7), line);
+  c.save();
+  c.beginPath();
+  c.arc(x, y, r - line / 2, 0, 7);
+  c.clip();
+  for (let i = -2; i <= 2; i++) {
+    stroke(c, 'rgba(43,34,48,.38)', Math.max(3, r * 0.07), () => c.ellipse(x + i * r * 0.36, y - r * 0.1, r * 0.5, r * 1.25, 0.6, -1.3, 1.3));
+  }
+  for (let i = 0; i < 3; i++) stroke(c, 'rgba(255,255,255,.4)', Math.max(3, r * 0.07), () => c.ellipse(x - r * 0.2 + i * r * 0.3, y + r * 0.2, r * 0.9, r * 0.42, -0.7, 3.4, 5.6));
+  c.restore();
+}
+function spiral(c: Ctx, x: number, y: number, r: number) {
+  blob(c, C.mustard, () => c.arc(x, y, r, 0, 7), 7);
+  stroke(c, INK, Math.max(4, r * 0.13), () => { for (let i = 0; i <= 44; i++) { const a = i * 0.29 - 0.6, q = r * 0.86 * (i / 44); c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } });
+}
+/** A snail looking right. Without its shell it looks sad about it. */
+function snail(c: Ctx, x: number, y: number, s: number, shell: boolean) {
+  const skin = '#bfe0b4';
+  blob(c, skin, () => { c.moveTo(x - s * 1.5, y + s * 0.62); c.quadraticCurveTo(x - s * 0.7, y - s * (shell ? 0.1 : 0.35), x + s * 0.4, y + s * 0.05); c.lineTo(x + s * 0.55, y - s * 0.55); c.quadraticCurveTo(x + s * 0.95, y - s * 1.2, x + s * 1.35, y - s * 0.6); c.quadraticCurveTo(x + s * 1.5, y + s * 0.62, x + s * 0.9, y + s * 0.62); c.closePath(); }, 7);
+  for (const [dx, a] of [[0.74, -0.3], [1.16, 0.25]]) {
+    const [ex, ey] = [x + s * (dx + a * 0.7), y - s * (shell ? 1.5 : 1.3)];
+    stroke(c, INK, s * 0.26, () => { c.moveTo(x + s * dx, y - s * 0.8); c.lineTo(ex, ey); });
+    stroke(c, skin, s * 0.13, () => { c.moveTo(x + s * dx, y - s * 0.8); c.lineTo(ex, ey); });
+    blob(c, C.white, () => c.arc(ex, ey, s * 0.2, 0, 7), 5);
+    dot(c, ex + s * 0.05, ey + (shell ? 0 : s * 0.06), s * 0.09);
+  }
+  if (shell) stroke(c, INK, 6, () => c.arc(x + s * 1.02, y - s * 0.52, s * 0.18, 0.3, Math.PI - 0.3));
+  else stroke(c, INK, 6, () => c.arc(x + s * 1.02, y - s * 0.24, s * 0.18, Math.PI + 0.3, -0.3));
+  if (shell) spiral(c, x - s * 0.3, y - s * 0.28, s * 0.82);
+}
+/** The hoop, standing up, seen from the front. */
+function hoopRing(c: Ctx, x: number, y: number, r: number) {
+  for (const [w, color] of [[30, INK], [17, C.mustard]] as const) stroke(c, color, w, () => c.arc(x, y, r, 0, 7));
+}
+/** The hero leaning on something to their right. */
+function pusher(c: Ctx, x: number, y: number, s: number, tilt = 0.16) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(tilt);
+  for (const dy of [0.75, 1.15]) {
+    stroke(c, INK, s * 0.62, () => { c.moveTo(s * 0.4, s * 1.1); c.lineTo(s * 1.5, s * dy); });
+    stroke(c, '#efcf9c', s * 0.36, () => { c.moveTo(s * 0.4, s * 1.1); c.lineTo(s * 1.5, s * dy); });
+  }
+  hero(c, 0, 0, s);
+  c.restore();
+}
+
 /** Placeholder friend, until the real one is designed. */
 function friend(c: Ctx, x: number, y: number, s: number) {
   if (LEVEL.friend === 'mouse') {
@@ -325,6 +374,84 @@ const PICTURES: Record<Picture, (c: Ctx, d: Device) => void> = {
     blob(c, C.teal, () => c.roundRect(158, 116, 66, 68, 16));
     blob(c, C.coral, () => c.roundRect(170, 166, 42, 92, 18));
     arrow(c, 244, 150, 150, 0);
+  },
+  shell(c) {
+    snail(c, 92, 214, 62, false);
+    // What it is thinking of, and where that went.
+    dot(c, 186, 96, 9, C.white);
+    dot(c, 208, 76, 13, C.white);
+    blob(c, C.white, () => c.ellipse(310, 84, 92, 74, 0, 0, 7));
+    spiral(c, 310, 84, 48);
+    arrow(c, 232, 226, 176, 0);
+  },
+  roll(c, d) {
+    moveGlyph(c, d, 62, 84, 50);
+    ground(c, 8, 244, 424);
+    pusher(c, 168, 156, 32);
+    yarn(c, 282, 172, 72, C.teal);
+    arrow(c, 368, 172, 66, 0);
+    stroke(c, C.teal, 9, () => { c.moveTo(12, 236); c.lineTo(250, 236); });
+  },
+  uphill(c) {
+    // Straight behind it: up it goes. Off to one side: back it comes.
+    const hill = (x: number, w: number, h: number) => blob(c, C.cream, () => { c.moveTo(x, 268); c.lineTo(x + w, 268 - h); c.lineTo(x + w, 268); c.closePath(); });
+    hill(4, 268, 134);
+    yarn(c, 158, 132, 48, C.teal);
+    pusher(c, 68, 158, 25, -0.12);
+    arrow(c, 206, 78, 72, -0.46, C.leaf);
+    c.save();
+    c.translate(300, 0);
+    hill(0, 136, 96);
+    yarn(c, 34, 206, 32, C.teal, 7);
+    arrow(c, 96, 128, 70, Math.PI - 0.66);
+    hero(c, 112, 66, 18);
+    c.restore();
+  },
+  launch(c, d) {
+    ground(c, 4, 250, 300);
+    blob(c, '#d8a866', () => c.roundRect(316, 92, 120, 200, 8));
+    stroke(c, '#9c6a34', 6, () => { for (const y of [130, 168, 206, 244]) { c.moveTo(324, y); c.lineTo(430, y); } });
+    // The button, with somebody about to land on it.
+    blob(c, C.teal, () => c.roundRect(26, 226, 100, 28, 10), 7);
+    blob(c, C.coral, () => c.roundRect(40, 204, 72, 24, 12), 7);
+    hero(c, 76, 68, 25, true);
+    arrow(c, 76, 134, 60, Math.PI / 2);
+    // The pad, and the ball on its way.
+    blob(c, C.coral, () => c.roundRect(182, 232, 112, 22, 10), 7);
+    c.setLineDash([5, 16]);
+    stroke(c, C.teal, 11, () => { c.moveTo(238, 226); c.quadraticCurveTo(236, 20, 356, 40); });
+    c.setLineDash([]);
+    yarn(c, 238, 190, 38, C.teal);
+    yarn(c, 374, 54, 34, C.teal);
+    void d;
+  },
+  climb(c) {
+    blob(c, '#d8a866', () => c.roundRect(212, 64, 222, 226, 8));
+    stroke(c, '#9c6a34', 6, () => { for (const y of [106, 150, 194, 238]) { c.moveTo(224, y); c.lineTo(428, y); } });
+    yarn(c, 330, 34, 34, C.teal);
+    stroke(c, INK, 23, () => { c.moveTo(306, 60); c.quadraticCurveTo(202, 48, 200, 96); c.lineTo(200, 276); });
+    stroke(c, C.teal, 13, () => { c.moveTo(306, 60); c.quadraticCurveTo(202, 48, 200, 96); c.lineTo(200, 276); });
+    hero(c, 170, 152, 33, true);
+    arrow(c, 74, 232, 150, -Math.PI / 2);
+  },
+  squeeze(c) {
+    // Too fat. Round and round it goes. Now it fits.
+    hoopRing(c, 98, 86, 50);
+    yarn(c, 64, 92, 62, '#ee7f63');
+    stroke(c, INK, 26, () => { c.moveTo(128, 20); c.lineTo(168, 60); c.moveTo(168, 20); c.lineTo(128, 60); });
+    stroke(c, C.coral, 14, () => { c.moveTo(128, 20); c.lineTo(168, 60); c.moveTo(168, 20); c.lineTo(128, 60); });
+    stroke(c, '#ee7f63', 11, () => { c.moveTo(22, 214); c.bezierCurveTo(96, 176, 150, 188, 166, 222); c.bezierCurveTo(176, 262, 80, 286, 62, 246); c.bezierCurveTo(52, 210, 128, 206, 206, 236); });
+    arrow(c, 192, 230, 62, 0.1, '#ee7f63');
+    hoopRing(c, 346, 196, 62);
+    yarn(c, 346, 196, 44, C.mustard);
+    arrow(c, 300, 76, 104, 0, C.leaf);
+  },
+  back(c) {
+    yarn(c, 88, 186, 66, C.teal);
+    arrow(c, 306, 196, 136, Math.PI);
+    ground(c, 8, 254, 424);
+    hero(c, 366, 158, 36);
+    stroke(c, INK, 11, () => { c.moveTo(352, 66); c.quadraticCurveTo(352, 34, 374, 34); c.quadraticCurveTo(398, 36, 392, 58); c.quadraticCurveTo(386, 70, 374, 76); c.lineTo(374, 86); });
   },
   bridge(c, d) {
     useGlyph(c, d, 220, 218, 66);

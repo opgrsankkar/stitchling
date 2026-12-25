@@ -4,9 +4,11 @@ import { Rng } from '../core/math';
 import { button, cutout, heartShape, mesh, softBox, starShape, Stitcher } from '../art/geo';
 import { C, fabric, plastic, thread } from '../art/materials';
 import { HALF, LEVEL, type FoodDef } from './current';
+import { basket, cone, jumpers } from './knits';
 
 /**
- * The picnic: giant toy food to climb on. Every piece stands on the blanket or on another
+ * The picnic: giant toy food to climb on. (What there is in the knitting basket is in
+ * `knits.ts`, and is put out here in the same way.) Every piece stands on the blanket or on another
  * piece, and its top is flat and as big as it looks, so there is nothing to misjudge.
  */
 
@@ -217,6 +219,9 @@ function build(f: FoodDef, w: number, h: number, d: number, rng: Rng) {
   if (f.kind === 'tray') return tray(w, h, d);
   if (f.kind === 'tin') return tin(w, h, d);
   if (f.kind === 'jar') return jar(w, h, d);
+  if (f.kind === 'jumpers') return jumpers(w, h, d, rng, f.color ?? C.teal);
+  if (f.kind === 'cone') return cone(w / 2 / ROUND, h, f.color ?? C.coral);
+  if (f.kind === 'basket') return basket(w, h, d);
   if (f.kind === 'mug') return mug(w / 2 / ROUND, h, f.color ?? '#5aa6a0');
   return honey(w / 2 / ROUND, h);
 }

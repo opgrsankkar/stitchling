@@ -23,10 +23,17 @@ interface Site {
   x1: number;
   /** Height of the ground either side. */
   lip: number;
+  /** Which part of the path a bridge covers, if not all of it. `null`: no help is needed here. */
+  knit?: [number, number] | null;
+  /** Where the far side is lower: how the bridge comes down to it. */
+  steps?: [number, number][];
   falls: number;
   kit: Kit | null;
   bridge: Bridge | null;
 }
+
+/** At the far end of a bridge with steps lies a soft roll, so there the kit stands a little further on. */
+const beyond = (s: Site) => (s.steps ? 0.7 : 0);
 
 /**
  * Help with gaps. Nothing is offered at first; after a few falls a knitting kit
@@ -57,8 +64,8 @@ export class Mending {
 
   /** Room for the kit: a hero who is about to be offered one comes back a step further away. */
   standBack(site: Site, to: THREE.Vector3) {
-    if (site.bridge || (!site.kit && site.falls + 1 < TRIES)) return;
-    to.x = to.x < site.x0 ? Math.min(to.x, site.x0 - 1.65) : Math.max(to.x, site.x1 + 1.65);
+    if (site.bridge || site.knit === null || (!site.kit && site.falls + 1 < TRIES)) return;
+    to.x = to.x < site.x0 ? Math.min(to.x, site.x0 - 1.65) : Math.max(to.x, site.x1 + 1.65 + beyond(site));
     to.y = this.game.world.floorBelow(to.x, to.z, 0.3, to.y + 1);
   }
 
@@ -68,10 +75,10 @@ export class Mending {
   }
 
   private offer(site: Site, side: number, heroZ: number) {
-    if (site.kit || site.bridge) return;
+    if (site.kit || site.bridge || site.knit === null) return;
     // Between the hero and the gap, so going the same way again leads straight to it.
-    const x = side < 0 ? site.x0 - 0.55 : site.x1 + 0.55;
-    const z = clamp(heroZ, -2.55, 2.85);
+    const x = side < 0 ? site.x0 - 0.55 : site.x1 + 0.55 + beyond(site);
+    const z = clamp(heroZ, site.knit ? site.knit[0] + 0.6 : -2.55, 2.85);
     // The far side can be higher.
     site.kit = new Kit(this.game, x, this.game.world.floorBelow(x, z, 0.3, site.lip + 2), z);
   }
@@ -173,12 +180,16 @@ function needle(color: string, len: number, x: number, y: number, z: number, til
   return g;
 }
 
-/** Knits itself across, row by row, and can be walked on as it grows. */
+/**
+ * Knits itself across, row by row, and can be walked on as it grows. Where the far side is
+ * lower it comes down in steps, low enough to be climbed again from below.
+ */
 class Bridge {
   private root = new THREE.Group();
   private rows: THREE.Group[] = [];
   private needles = new THREE.Group();
-  private solid: Solid;
+  /** One slab for every step, and what hangs down from its end to the next one. */
+  private slabs: { solid: Solid; from: number; x1: number }[] = [];
   private x0: number;
   private x1: number;
   private t = 0;
@@ -186,25 +197,38 @@ class Bridge {
 
   constructor(game: Game, s: Site) {
     this.x0 = s.x0 - LAP;
-    this.x1 = s.x1 + LAP;
-    const top = s.lip + RAISE;
-    this.solid = game.world.box(this.x0, this.x1, top - 0.3, top, -WIDE, WIDE, 'prop');
-    this.solid.x1 = this.x0 + 0.01;
+    this.x1 = s.x1 + (s.steps ? 0.05 : LAP);
+    const [za, zb] = s.knit ?? [-WIDE, WIDE];
+    const mid = (za + zb) / 2;
+    const half = (zb - za) / 2;
+    const steps = [[this.x0, s.lip], ...(s.steps ?? [])].map(([x, y]) => ({ x, top: y + RAISE }));
+    const slab = (x0: number, x1: number, y0: number, y1: number, from: number) => this.slabs.push({ solid: game.world.box(x0, x1, y0, y1, za, zb, 'prop'), from, x1 });
+    steps.forEach(({ x, top }, i) => {
+      const next = steps[i + 1];
+      slab(x, next?.x ?? this.x1, top - 0.3, top, x);
+      if (next) slab(next.x - 0.3, next.x, next.top - 0.3, top - 0.3, next.x);
+    });
+    this.grow(this.x0);
     const n = Math.round((this.x1 - this.x0) / ROW);
     const w = (this.x1 - this.x0) / n;
     const colors = [C.coral, C.cream, C.teal, C.cream, C.butter, C.cream];
+    const at = (i: number) => steps.reduce((top, q) => (q.x <= this.x0 + (i + 0.5) * w ? q.top : top), 0);
     for (let i = 0; i < n; i++) {
       const g = new THREE.Group();
       const t = (i + 0.5) / n;
-      g.position.set(this.x0 + (i + 0.5) * w, top - 0.12 - Math.sin(t * Math.PI) * 0.05, 0);
-      g.add(mesh(softBox(w + 0.03, 0.24, WIDE * 2, 0.1, 3), fabric('knit', colors[i % colors.length], { tile: 1.2 })));
+      const wool = fabric('knit', colors[i % colors.length], { tile: 1.2 });
+      g.position.set(this.x0 + (i + 0.5) * w, at(i) - 0.12 - (s.steps ? 0 : Math.sin(t * Math.PI) * 0.05), mid);
+      g.add(mesh(softBox(w + 0.03, 0.24, half * 2, 0.1, 3), wool));
+      const drop = i < n - 1 ? at(i) - at(i + 1) : 0;
+      if (drop) g.add(mesh(softBox(0.22, drop + 0.2, half * 2, 0.1, 3), wool, w / 2 - 0.1, -drop / 2));
       // Cast-off loops along both edges.
-      for (const e of [-1, 1]) g.add(mesh(loop, fabric('felt', C.coral, { tile: 1 }), 0, 0.03, e * (WIDE + 0.02)));
+      for (const e of [-1, 1]) g.add(mesh(loop, fabric('felt', C.coral, { tile: 1 }), 0, 0.03, e * (half + 0.02)));
       g.scale.setScalar(0.001);
       this.rows.push(g);
       this.root.add(g);
     }
-    this.needles.add(needle(C.berry, 2.4, 0, top, -0.9, 0.35), needle(C.mustard, 2.4, 0, top, 0.9, -0.35));
+    this.needles.add(needle(C.berry, 2.4, 0, 0.12, mid - 0.9, 0.35), needle(C.mustard, 2.4, 0, 0.12, mid + 0.9, -0.35));
+    this.needles.position.y = this.rows[0].position.y;
     this.root.add(this.needles);
     game.level.dynamic.add(this.root);
   }
@@ -224,18 +248,35 @@ class Bridge {
       if (row === this.rows.length) {
         this.needles.visible = false;
         game.audio.fx('check');
-        game.fx.confetti(new THREE.Vector3((this.x0 + this.x1) / 2, this.solid.y1 + 0.6, 0));
+        const { x, y, z } = this.rows[row >> 1].position;
+        game.fx.confetti(new THREE.Vector3(x, y + 0.7, z));
       }
     }
     const edge = this.x0 + clamp((at + 0.5) / this.rows.length, 0, 1) * (this.x1 - this.x0);
-    this.solid.x1 = edge;
-    this.needles.position.x = edge;
+    this.grow(edge);
+    this.lift(game);
+    this.needles.position.set(edge, this.rows[Math.min(row, this.rows.length - 1)].position.y, 0);
     this.needles.children.forEach((c, i) => (c.rotation.x = Math.sin(this.t * 30 + i * Math.PI) * 0.22));
   }
+  private grow(edge: number) {
+    for (const { solid, from, x1 } of this.slabs) {
+      solid.off = edge < from;
+      solid.x1 = clamp(edge, solid.x0 + 0.01, x1);
+    }
+  }
+  /** Whoever is where a new row goes ends up on top of it. */
+  private lift(game: Game) {
+    const { body: b, mode } = game.player;
+    if (mode !== 'play') return;
+    for (const { solid: s } of this.slabs)
+      if (!s.off && b.pos.x + b.half > s.x0 && b.pos.x - b.half < s.x1 && b.pos.z + b.half > s.z0 && b.pos.z - b.half < s.z1 && b.pos.y < s.y1 && b.pos.y + b.height > s.y0) b.pos.y = game.world.clearAbove(b, b.pos.x, b.pos.z, s.y1);
+  }
   remove(game: Game) {
-    // The grid indexed the full span, so restore it before unregistering.
-    this.solid.x1 = this.x1;
-    game.world.remove(this.solid);
+    for (const { solid, x1 } of this.slabs) {
+      // The grid indexed the full span, so restore it before unregistering.
+      solid.x1 = x1;
+      game.world.remove(solid);
+    }
     this.root.removeFromParent();
   }
 }

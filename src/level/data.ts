@@ -27,8 +27,43 @@ export interface RowDef { row: BiscuitDef[]; onto?: [number, number] }
 export interface StackDef { x: number; n: number; y?: number; z?: number; d?: number }
 /** Width and height of one cookie, and so of one step. */
 export const COOKIE = { w: 1.6, h: 1 };
-/** Something from the picnic to climb on: always solid, from `y` (the ground) up to `top`. Round ones fill the box they are given. */
-export interface FoodDef { kind: 'cake' | 'sandwich' | 'tray' | 'tin' | 'jar' | 'mug' | 'honey'; x0: number; x1: number; top: number; z0?: number; z1?: number; y?: number; color?: string }
+/** Something to climb on, from the picnic or the knitting basket: always solid, from `y` (the ground) up to `top`. Round ones fill the box they are given. */
+export interface FoodDef { kind: 'cake' | 'sandwich' | 'tray' | 'tin' | 'jar' | 'mug' | 'honey' | 'jumpers' | 'basket' | 'cone'; x0: number; x1: number; top: number; z0?: number; z1?: number; y?: number; color?: string }
+
+/**
+ * A slope from (x0, y0) to (x1, y1). It covers the path, unless it is `wide` wide: then it is a
+ * strip with rolled edges, and `mid` is where its middle runs, as [x, z] points.
+ */
+export interface SlopeDef { x0: number; x1: number; y0: number; y1: number; wide?: number; mid?: [number, number][]; colors: string[]; /** Hangs over a rip, instead of lying on something solid. */ over?: boolean }
+/** Two knitting needles leaning across a rip. The ball rolls down them by itself. */
+export interface RailDef { x0: number; x1: number; y0: number; y1: number; z: number }
+/** A small snail with its shell on. `wall`: it sits on a wall facing the camera, at x. */
+export interface SnailDef { x: number; z: number; y?: number; color: string; wall?: boolean }
+/**
+ * Level 3: the snail's shell, buried in stray yarn, and everything it takes to roll it home.
+ * The yarn comes off as the ball rolls and never goes back on.
+ */
+export interface ShellDef {
+  /** Where the ball comes to rest after the kitten has swatted it. */
+  start: { x: number; z: number };
+  /** How big it starts, and how small each stretch may make it: from x on, never below r. */
+  size: number;
+  least: [number, number][];
+  slopes: SlopeDef[];
+  rails: RailDef[];
+  /** Soft rolls lying on the floor that stop the ball but not the hero: from [x, z] to [x, z], at height y (or from one height to another). */
+  rolls: { a: [number, number]; b: [number, number]; y: number | [number, number] }[];
+  /** The springy pad, the button that sets it off, and the edge the thread then hangs down from: its face, its top, and where the ball lands. */
+  launch: { pad: [number, number]; button: [number, number]; face: number; top: number; land: [number, number] };
+  /** The fence with the hoop in it. `r` is the inside of the hoop: the ball has to be smaller. */
+  hoop: { x: number; z: number; r: number };
+  home: { x: number; z: number };
+  snails: SnailDef[];
+  /** Where the snail without a shell turns up on the way, always ahead of the hero: x, z, y. */
+  lost: [number, number, number][];
+  /** Good places to put the ball back if it is ever lost: x, z, y. */
+  rests: [number, number, number][];
+}
 
 export interface LevelData {
   name: string;
@@ -39,7 +74,7 @@ export interface LevelData {
   halfway?: { x: number; z: number };
   ground: GroundDef[];
   /** The gaps between `ground`, worked out by `pitsOf`. */
-  pits: { x0: number; x1: number }[];
+  pits: { x0: number; x1: number; /** What a knitted bridge covers, if not the whole path. `null`: there is another way across, so none is offered. */ knit?: [number, number] | null; /** Where the far side is lower: how the bridge comes down, as [x, height] of each step after the first. */ steps?: [number, number][] }[];
   /** Grass you can stand on, level with the path. */
   lawns: { x0: number; x1: number; z0: number; z1: number }[];
   purses: PurseDef[];
@@ -60,7 +95,11 @@ export interface LevelData {
   /** Star buttons as [x, y, z]. */
   golds: [number, number, number][];
   signs: { x: number; z: number; pic: Picture }[];
-  zip: { x0: number; x1: number; near: number; far: number; start: number };
+  /** The last rip, and the zip that closes it. A level without one ends in its own way. */
+  zip?: { x0: number; x1: number; near: number; far: number; start: number };
+  shell?: ShellDef;
+  /** Where the loose thread leaves the path, if it does not lead to the zip. */
+  thread?: number;
   kitten: { kind: 'boop' | 'pop' | 'pat'; from: number; x: number; y: number; z: number }[];
   tails: { x: number; z: number }[];
   goodbye: { x: number; z: number };

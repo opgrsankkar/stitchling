@@ -10,7 +10,7 @@ model, sound and tune is generated in code, so there are no asset files to manag
 npm install
 npm run dev        # play at http://localhost:5173
 npm run build      # type-check and bundle to dist/
-npm run playtest   # automated mechanics checks plus full runs of both levels by bots (under a minute)
+npm run playtest   # automated mechanics checks plus full runs of all three levels by bots (about a minute)
 ```
 
 `npm run playtest` uses installed Chrome. Set `CHROME_PATH` for another Chromium, or
@@ -20,6 +20,9 @@ run some parts with `npm run playtest -- zip steer`: `hands`, `mend`, `ribbon`,
 to `child3`. The `child` bots play like a small child: mostly holding right, wandering,
 and mashing at random. `child1` only ever uses the stick and the jump button. `biscuits`
 and `climb` check level 2, and `2walk`, `2run`, `2right45`, `2right27`, `2child1` to `2child5` play it.
+Level 3 is checked by `shell` (both scenes, the snails, the rips), `slopes`, `thread`, `hoop`, `drops` and
+`shoves` (the ball in every place and corner) and `behind` (a hero who went on without the ball), and played by
+`3walk`, `3run` and `3child1` to `3child5`.
 
 ## Controls
 
@@ -134,14 +137,44 @@ One idea comes three times, harder each time:
   a way up that the child knocks into place.
 - **The friend** is a mouse, also a placeholder. The kitten is not in this level yet.
 
+## Level 3: The Knitting Basket
+
+Pick it with the round patches on the title screen, or open `?level=3`. The kitten bats the shell off a
+snail. It bounces off through the knitting and picks up loose strands, so by the time the hero finds it, it
+is a ball of yarn taller than they are. The hero rolls it home, and the snail climbs back in.
+
+The yarn comes off as the ball rolls and never goes back on: it gets smaller all the way, and the yarn it
+leaves is what the hero uses. Rolling it to the end is not enough. Three things are in the way:
+
+1. **Slopes.** Pushed straight, the ball goes up. Steered off to one side, it slips past the hero and rolls
+   back to the foot. First a wide one, later a narrow one with a bend in it. A berry-red hem marks the top: once
+   it is over that, it stays up. After it has rolled back twice, the same slope quietly gets easier.
+2. **The basket** is too high to jump. Roll the ball on the springy pad, then jump on the button beside it: the
+   ball flies up, its thread hangs down, and pushing towards it climbs it like a rope.
+3. **The hoop** in the fence is too small for the ball. Roll it round and round the yard until the yellow yarn
+   shows, which is the colour of the hoop. Now it fits.
+
+- **The ball cannot be lost.** Soft rolls lie along every edge it could go over, at rest it leaves room to get
+  behind it, and it is fetched from anywhere it should not be. Each stretch has a size it never shrinks below
+  (`least` in `level3.ts`), so it always reaches the hoop too big, and never gets too small for anything.
+- **The rips in between** are hopped from one tall thing to the next, while the ball rolls ahead down two
+  knitting needles. A knitted bridge comes down there in steps, so that it also leads back up to a ball that was
+  left behind.
+- **Snails** sit all along the way. A pat gets a button out of each. The one without its shell turns up now and
+  then, always a bit ahead.
+
 ## Where things live
 
 | | |
 |---|---|
-| `src/level/level1.ts`, `level2.ts` | Level layouts as plain data. Start here to change a level. |
+| `src/level/level1.ts`, `level2.ts`, `level3.ts` | Level layouts as plain data. Start here to change a level. |
 | `src/level/data.ts`, `current.ts` | What a level is made of, and which one this page shows |
 | `src/entities/biscuit.ts`, `stack.ts` | Toppling biscuits, ramps and cookie stacks. What they share is in `toppler.ts`. |
 | `src/level/food.ts` | The picnic food that is climbed on |
+| `src/entities/yarn.ts`, `trail.ts` | The ball of yarn in level 3, and the yarn it leaves. How it handles is in `ROLL`. |
+| `src/entities/launcher.ts`, `snail.ts` | The springy pad, its button and the thread to climb; the snails |
+| `src/level/basket.ts`, `slopes.ts` | Both scenes and the hints of level 3, and its slopes |
+| `src/level/knits.ts`, `basketScenery.ts` | What is climbed on in the knitting basket, and everything else that stays put |
 | `src/entities/player.ts` | Movement; all feel numbers are in `TUNE`. |
 | `src/entities/` | Hero model, friend, Mopes, purses, the ribbon roll, plants, pickups. The Yarnail is kept for later levels. |
 | `src/level/pocket.ts` | The pocket cushion, and the way in and out of the room |

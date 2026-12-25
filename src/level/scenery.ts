@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { button, cottonGeo, cutout, mesh, pomGeo, softBox, starShape, Stitcher, yarnBallGeo } from '../art/geo';
 import { C, fabric, metal, plastic, thread } from '../art/materials';
 import { Rng } from '../core/math';
+import { yarnHill } from './basketScenery';
 import { HALF, LEVEL } from './current';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -183,10 +184,13 @@ export function buildScenery(root: THREE.Group) {
     }
 
     // Hills at the very back.
+    let hills = 0;
     for (let x = x0 + 4; x < x1 - 3; x += rng.range(5.5, 9)) {
       const r = rng.range(2.1, 3.7);
       if (isGap(x, r * 0.8) || (nook && x > nook.x0 - 3.4 && x < nook.x1 + 3.4)) continue;
-      root.add(hill(r, rng.pick(trees), st, x, -0.5, -HALF - depth + 2.2 + rng.range(-0.6, 0.6)));
+      // In the knitting basket every other hill is a ball of yarn.
+      if (LEVEL.shell && hills++ % 2 === 0) root.add(yarnHill(r * 0.8, rng.pick(trees), x, -0.5, -HALF - depth + 2.2, hills));
+      else root.add(hill(r, rng.pick(trees), st, x, -0.5, -HALF - depth + 2.2 + rng.range(-0.6, 0.6)));
     }
     // Planting.
     for (let x = x0 + 1.4; x < x1 - 1; x += rng.range(1.1, 2)) {

@@ -44,8 +44,13 @@ export class Player {
   invuln = 0;
   star = 0;
   /** 'zip', 'pocket' and 'scene' are driven from outside; `act` says what a scene looks like. */
-  mode: 'play' | 'rescue' | 'pocket' | 'zip' | 'scene' = 'play';
+  mode: 'play' | 'rescue' | 'pocket' | 'zip' | 'climb' | 'scene' = 'play';
   act: 'idle' | 'cheer' | 'hug' | 'wind' | 'hold' = 'idle';
+  /** Pushing something heavy: set afresh in every step by whatever is being pushed. `load` is how much speed is left. */
+  pushing = false;
+  load = 1;
+  /** How far up a thread, all told. */
+  climbed = 0;
   /** Last solid spot well clear of an edge. Falls are undone to here. */
   safe = new THREE.Vector3();
   private stun = 0;
@@ -117,6 +122,9 @@ export class Player {
   update(dt: number, game: Game) {
     const b = this.body;
     this.invuln = Math.max(0, this.invuln - dt);
+    const load = this.load;
+    this.load = 1;
+    this.pushing = false;
     if (this.star > 0) {
       this.star = Math.max(0, this.star - dt);
       if (this.star === 0) game.updateMusic();
@@ -160,7 +168,7 @@ export class Player {
     // --- horizontal movement, accelerating the velocity vector itself so the
     // stick feels the same in every direction
     const top = input.down('run') ? TUNE.run : TUNE.walk;
-    const slow = this.punchT >= 0 && b.grounded ? 0.35 : 1;
+    const slow = (this.punchT >= 0 && b.grounded ? 0.35 : 1) * load;
     const tx = wx * top * slow;
     const tz = wz * top * slow;
     const cur = Math.hypot(b.vel.x, b.vel.z);
@@ -256,6 +264,8 @@ export class Player {
       fist: this.fist,
       skid: this.skid > 0,
       pull: this.mode === 'zip',
+      push: this.pushing && b.grounded,
+      climb: this.mode === 'climb' ? this.climbed : null,
       float: this.floating,
       tumble: this.stun > 0 ? 1 - this.stun / TUMBLE : 0,
       dangle: this.mode === 'rescue',

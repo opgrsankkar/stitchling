@@ -4,6 +4,9 @@
  * walking and running, one that just holds right, at both camera angles, and a
  * clumsy one that mashes buttons like a small child.
  *
+ * Parts that start with 2 or 3 play that level. Some others belong to one level too:
+ * see `second` and `third`.
+ *
  *   npm run playtest              all parts, side by side
  *   npm run playtest -- pocket   just one part
  *
@@ -24,14 +27,17 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'quality', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
-  'biscuits', 'climb', '2walk', '2run', '2right45', '2right27', '2child1', '2child2', '2child3', '2child4', '2child5'];
+  'biscuits', 'climb', '2walk', '2run', '2right45', '2right27', '2child1', '2child2', '2child3', '2child4', '2child5',
+  'shell', 'slopes', 'thread', 'hoop', 'drops', 'shoves', 'behind', '3walk', '3run', '3child1', '3child2', '3child3', '3child4', '3child5'];
 /** Parts that play level 2. */
 const second = (part) => part === 'biscuits' || part === 'climb' || part.startsWith('2');
+/** Parts that play level 3. */
+const third = (part) => ['shell', 'slopes', 'thread', 'hoop', 'drops', 'shoves', 'behind'].includes(part) || part.startsWith('3');
 const picked = process.argv.slice(2).filter((a) => ALL.includes(a));
 const PARTS = picked.length ? picked : ALL;
 
 async function boot(page, part = '') {
-  await page.goto(url + (second(part) ? '?level=2' : ''));
+  await page.goto(url + (second(part) ? '?level=2' : third(part) ? '?level=3' : ''));
   await page.waitForSelector('body.ready', { timeout: 30000 });
 }
 
@@ -138,7 +144,8 @@ async function touch(page) {
 /** Runs inside the page. */
 async function suite(part) {
   const two = part.startsWith('2');
-  if (two) part = part.slice(1);
+  const three = !!window.game.basket;
+  if (two || part.startsWith('3')) part = part.slice(1);
   const g = window.game;
   const out = [];
   const held = new Set();
@@ -695,6 +702,416 @@ async function suite(part) {
     tap(9); tap(0); check('pad: A picks Resume', g.mode === 'play');
   }
 
+  // --- level 3
+  if (three) {
+    const K = g.basket;
+    const ball = () => K.ball, at = () => K.ball.body.pos;
+    const n1 = (n) => n.toFixed(1), n2 = (n) => n.toFixed(2);
+    const where = () => `ball ${n1(at().x)},${n1(at().y)},${n1(at().z)} r ${n2(ball().r)} ${ball().mode}, hero ${n1(pos.x)},${n1(pos.y)},${n1(pos.z)} ${p.mode}`;
+    const [PILE, BASKET, LAST, GAP] = [2.8, 6, 3.2, 0.84];
+    /** Heads in a direction of the world: x along the path, z towards the camera. */
+    const go = (dx, dz, ...a) => keys(dx, -dz, ...a);
+    const place = (x, z, y = 0) => { g.warp(x, z, y); run(0.05); };
+    /** Puts the ball down somewhere, as big as it says, as if it had been rolled there. */
+    const setBall = (x, z, y = 0, r = ball().r) => {
+      K.settle(); const b = ball();
+      b.mode = 'free'; b.coast = false; b.slip = 0; b.r = r; b.far = x; b.vel.set(0, 0, 0); b.body.pos.set(x, y, z);
+      if (x > 121) { b.thrown = true; K.launcher.hanging = true; }
+    };
+    /** A new game with the ball there and the hero behind it. */
+    const set = (x, z, y, r, dx = -r - 0.45, dz = 0) => { fresh(5); clear(); setBall(x, z, y, r); place(x + dx, z + dz, y); };
+    const inside = () => { let n = 0; g.world.query(pos.x - 0.3, pos.x + 0.3, pos.y + 0.36, pos.y + 1, pos.z - 0.3, pos.z + 0.3, () => { n++; }); return p.mode === 'play' && n > 0; };
+
+    // --- somebody who knows where the ball has to go, and jumps at whatever is in the way
+    let hold = 0, corner = 0;
+    const jam = { x: 0, z: 0, t: 0, dodge: 0, way: 1 };
+    const sense = (dx, dz) => {
+      if (!p.body.grounded) return false;
+      const l = Math.hypot(dx, dz) || 1, [ux, uz] = [dx / l, dz / l], [x, z] = [pos.x + ux * 0.75, pos.z + uz * 0.75];
+      let stop = false; g.world.query(x - 0.25, x + 0.25, pos.y + 0.36, pos.y + 1, z - 0.25, z + 0.25, () => { stop = true; });
+      if (g.world.floorBelow(pos.x + ux * 0.6, pos.z + uz * 0.6, 0.2, pos.y + 0.1) < pos.y - 3) stop = true;
+      for (const e of g.enemies()) if (!e.done && Math.hypot(e.body.pos.x - x, e.body.pos.z - z) < 1.3 && Math.abs(e.body.pos.y - pos.y) < 1.4) stop = true;
+      return stop;
+    };
+    const walk = (dx, dz, ...a) => {
+      // Getting nowhere: a hop to one side, like anybody would.
+      if ((jam.t += STEP) > 1.2) { if (Math.hypot(pos.x - jam.x, pos.z - jam.z) < 0.4) { jam.dodge = 0.5; jam.way = -jam.way; hold = 0.4; } jam.x = pos.x; jam.z = pos.z; jam.t = 0; }
+      if ((jam.dodge -= STEP) > 0) [dx, dz] = [-dz * jam.way, dx * jam.way];
+      if (hold <= 0 && sense(dx, dz)) hold = 0.55;
+      hold -= STEP;
+      const l = Math.hypot(dx, dz) || 1, k = Math.min(1, l * 2);
+      go((dx / l) * k, (dz / l) * k, ...a, ...(hold > 0 ? ['jump'] : []));
+    };
+    /** Round to the far side of the ball, and push it towards (tx, tz). */
+    const herd = (tx, tz) => {
+      const b = at(), need = ball().r + 0.33;
+      const l = Math.hypot(tx - b.x, tz - b.z) || 1, [ux, uz] = [(tx - b.x) / l, (tz - b.z) / l];
+      const [hx, hz] = [pos.x - b.x, pos.z - b.z], along = -(hx * ux + hz * uz), side = hz * ux - hx * uz;
+      if (along > need * 0.8 && Math.abs(side) < need * 0.45) return go(ux + uz * side * 1.2, uz - ux * side * 1.2);
+      if (along > need * 0.8) { const k = -Math.sign(side); return walk(-uz * k - ux * 0.05, ux * k - uz * 0.05); }
+      let s = Math.sign(side) || 1;
+      if (Math.abs(b.z + ux * s * (need + 0.1)) > 3.3 && Math.abs(b.z - ux * s * (need + 0.1)) < 3.3) s = -s;
+      const front = along < -need * 0.9, back = front ? 0.15 : 0.8, out = front ? 1.6 : 1;
+      return side * s < need + 0.12 ? walk(-ux * back - uz * s * out, -uz * back + ux * s * out) : walk(-ux, -uz);
+    };
+    const bend = (x) => 1.6 - 2.7 * Math.max(0, Math.min(1, (x - 170.5) / 7.5));
+    /** Where the ball should go next. */
+    const next = () => {
+      const { x, z } = at();
+      if (x < 74) return [Math.max(66, x + 5), 0];
+      if (x < 90) return [82.6, -1.9];
+      if (x < 121) return [117, 0.9];
+      if (x < 150) return [142.6, -1.9];
+      if (x < 164.5) return [166.5, 1.6];
+      if (x < 179) return [x + 2, bend(x + 2)];
+      if (x < 190) return [191, 0];
+      if (x < 203.5 && !ball().fits) {
+        const spots = [[193.5, -1.6], [199.5, -1.6], [199.5, 1.6], [193.5, 1.6]];
+        if (Math.hypot(spots[corner][0] - x, spots[corner][1] - z) < 0.9) corner = (corner + 1) % 4;
+        return spots[corner];
+      }
+      return x < 201 ? [201.5, 0] : x < 205 ? [x + 2, 0] : [211, 0.8];
+    };
+    const drive = (...a) => {
+      if (p.mode === 'climb') return stick(0, 1);
+      if (p.mode !== 'play') return keys(0, 0);
+      const q = at(), { mode } = ball();
+      if (mode === 'away') return walk(1, (1.6 - pos.z) * 0.5, ...a);
+      if (pos.z < -3.3) { // off the lawn, round the back of anything tall
+        let tall = false; g.world.query(pos.x - 0.4, pos.x + 0.4, 4, 4.3, pos.z, -4, (s) => { if (s.tag !== 'wall') tall = true; });
+        return tall ? walk((pos.x > 184 && pos.x < 187) || pos.x < 36 ? -1 : 1, 0) : walk(0, 1);
+      }
+      if (mode === 'pad') { const [dx, dz] = [112.2 - pos.x, -2.2 - pos.z]; if (Math.hypot(dx, dz) < 1.5 && p.body.grounded) hold = 0.4; return walk(dx, dz); }
+      if (K.launcher.hanging && pos.y < 5.9 && pos.x < 121.5) return pos.x > 119.6 && Math.abs(pos.z - 0.9) < 0.5 ? stick(0, 1) : walk(120.3 - pos.x, 0.9 - pos.z);
+      if (mode === 'fly') return keys(0, 0);
+      if ((q.x > 92 && pos.x < 92) || (q.x > 156 && pos.x < 156) || mode === 'rail') return walk(1, (2 - pos.z) * 0.8);
+      if ((q.x < 82.5 && pos.x > 82.5 && pos.x < 121) || (q.x < 142.5 && q.x > 121 && pos.x > 142.5 && pos.x < 160)) return walk(-1, (2 - pos.z) * 0.8);
+      if (q.x > 203.5 ? pos.x < 203.8 : q.x > 190 && pos.x > 203) { const d = q.x > 203.5 ? 1 : -1; return Math.abs(pos.z) > 0.3 && Math.abs(pos.x - 203.3) < 2 ? walk(-0.3 * d, -pos.z) : walk(d, -pos.z); }
+      if (q.x > 178 && q.x - pos.x > 2.6 && pos.x < 178 && pos.x > 157) return pos.x < 165 && Math.abs(pos.z - 1.6) > 0.5 ? walk(165 - pos.x, 1.6 - pos.z) : walk(1, (bend(pos.x + 0.6) - pos.z) * 1.5);
+      if (q.x < 166 && pos.x > 165.7) return walk(-1, (bend(pos.x - 0.6) - pos.z) * 1.5);
+      if (Math.abs(q.x - pos.x) > 6) return walk(q.x - pos.x, q.z - pos.z);
+      return herd(...next());
+    };
+    const start = () => { corner = hold = jam.t = jam.dodge = 0; jam.way = 1; };
+    /** On foot to a spot, over whatever is on the way. */
+    const trek = (x, z, y, sec = 6) => { start(); const ok = run(sec, () => Math.hypot(x - pos.x, z - pos.z) < 0.5 && p.body.grounded && Math.abs(pos.y - y) < 0.4, () => walk(x - pos.x, z - pos.z)); keys(0, 0); return ok; };
+    /** Pushes with the stick held at an angle: 0 is straight up the slope, whichever way it runs there. */
+    const SLOPE = { wide: { x: 60, z: 0, r: 1.45, y: PILE, foot: 62, top: 73, turn: () => 0 }, bent: { x: 164.2, z: 1.6, r: 1.1, y: LAST, foot: 166, top: 178, turn: (x) => (x < 170 ? 0 : -Math.atan2(2.7, 7.5)) } };
+    const push = (s, deg, ...a) => { const w = s.turn(at().x) + (deg * Math.PI) / 180; go(Math.cos(w), Math.sin(w), ...a); };
+    const begin = (s) => set(s.x, s.z, 0, s.r);
+
+    if (part === 'slopes') {
+      for (const [name, s] of Object.entries(SLOPE)) {
+        const ways = name === 'wide' ? [-20, -10, 0, 10, 20] : [-8, 0, 8, 16];
+        const up = ways.filter((d) => { begin(s); return run(8, () => at().x > s.top + 0.5, () => push(s, d)) && !ball().slips; });
+        check(`${name} slope: pushed straight, or nearly, the ball reaches the top`, up.length === ways.length, `${up.join(', ')} degrees off`);
+        for (const [side, d] of [['left', -50], ['right', 50]]) for (const part of [0.3, 0.6, 0.85]) {
+          begin(s); const x = s.foot + (s.top - s.foot) * part;
+          run(8, () => at().x > x, () => push(s, 0)); const high = at().x;
+          run(2, () => ball().slips, () => push(s, d)); keys(0, 0); run(6);
+          check(`${name} slope: steered off to the ${side} ${Math.round(part * 100)}% of the way up, it rolls all the way back`, high > x && at().x < s.foot && at().y < 0.05 && ball().mode === 'free', `from ${n1(high)} to ${n1(at().x)}`);
+          start(); check(`${name} slope: and can be pushed up again (${side}, ${Math.round(part * 100)}%)`, run(25, () => at().x > s.top + 0.5, () => drive()), where());
+        }
+        begin(s); run(8, () => at().x > s.foot + 6, () => push(s, 0)); const x0 = at().x; keys(0, 0); run(3);
+        check(`${name} slope: letting go of the stick, the hero holds it`, Math.abs(at().x - x0) < 0.4, `${n1(x0)} to ${n1(at().x)}`);
+        p.place(100, 0, 0); run(5); check(`${name} slope: with nobody behind it, it rolls back`, at().x < s.foot && at().y < 0.05, n1(at().x));
+        begin(s); const hops = run(14, () => at().x > s.top + 0.5, (t) => push(s, 0, ...(at().x > s.foot + 1 && t % 0.9 < 0.3 ? ['jump'] : [])));
+        check(`${name} slope: hopping all the way does not lose it`, hops, where());
+        push(s, 0); run(0.4); keys(0, 0); run(3); const top = at().x;
+        place(top + ball().r + 0.5, at().z, s.y); run(4, null, () => go(-1, 0)); check(`${name} slope: once over the hem at the top it stays up`, at().x > s.top && at().y > s.y - 0.05, `${n1(top)} to ${n1(at().x)}`);
+        // Whoever keeps losing it gets help that nobody sees.
+        begin(s); const back = [];
+        for (let i = 0; i < 8; i++) { setBall(s.foot + 8, s.z && bend(s.foot + 8), s.y * (8 / (s.top - s.foot))); place(s.foot + 8 - ball().r - 0.4, at().z, at().y - 0.2); run(0.5, null, () => push(s, 0)); const from = at().x; run(1, null, () => push(s, 80)); keys(0, 0); place(s.foot - 8, 0); run(8); back.push(from - at().x); }
+        check(`${name} slope: the first times it rolls back all the way, later on not so far`, back[0] > 7 && back.at(-1) < 5 && back.at(-1) > 1.2, back.map(n1).join(', '));
+        check(`${name} slope: and a picture shows how`, g.bubble.pic === 'uphill' || (g.frame(1 / 60), g.bubble.pic === 'uphill'), g.bubble.pic);
+        run(0.2); begin(s); run(8, () => at().x > s.foot + 5, () => push(s, 0)); run(1, null, () => push(s, 80)); keys(0, 0); place(s.foot - 8, 0); run(8); check(`${name} slope: a new game starts without that help`, at().x < s.foot + 0.1, n1(at().x));
+      }
+      check('the first slope is wide, the later one is narrow and has a bend', bend(170) - bend(178) > 2);
+
+      // --- the yarn only ever comes off
+      const least = [];
+      for (const [x, z, y, r] of [[56, 0, 0, 1.5], [77, 0, PILE, 1.3], [104, 0.5, 0, 1.25], [131, 0, BASKET, 1.15], [160.5, 0, 0, 1.08], [196.5, 0, 0, 1]]) {
+        set(x, z, y, r); let grew = 0, was = r; const laid = K.trail.laid;
+        // Three minutes of rolling it to and fro.
+        run(180, null, (t) => { const far = t % 8 < 4 ? 2.2 : -2.2; herd(x + far, z); grew = Math.max(grew, ball().r - was); was = ball().r; });
+        least.push({ x, r: ball().r, grew, laid: K.trail.laid - laid, ok: ball().mode === 'free' || ball().mode === 'rail' });
+      }
+      keys(0, 0);
+      check('whichever way it rolls, the ball only gets smaller', least.every((q) => q.grew <= 0 && q.laid > 100), least.map((q) => `${q.laid.toFixed(0)} tiles`).join(', '));
+      check('before the yard it cannot shrink enough to fit the hoop', least.slice(0, -1).every((q) => q.r > GAP + 0.15), least.map((q) => n2(q.r)).join(', '));
+      check('and in the yard never to less than the shell inside', least.at(-1).r > 0.6 && least.at(-1).r < GAP, n2(least.at(-1).r));
+    }
+
+    if (part === 'thread') {
+      const L = () => K.launcher;
+      // --- the pad and its button
+      const onPad = (hx = 109, hz = -2.2) => { set(117, 0.9, 0, 1.2); run(0.3); place(hx, hz); };
+      const from = [...Array(12).keys()].filter((i) => { const a = (i / 12) * Math.PI * 2; set(117 + Math.cos(a) * 1.4, 0.9 + Math.sin(a) * 1.4, 0, 1.2); place(108, 0); return run(2, () => ball().mode === 'pad' && Math.hypot(at().x - 117, at().z - 0.9) < 0.05); });
+      check('anywhere near the pad is good enough, the ball settles on it', from.length === 12, from.length);
+      fresh(5); place(112.2, -2.2, 3); K.settle(); run(3); check('the button without the ball: the pad jumps, and that is all', L().presses > 0 && !ball().thrown && !L().hanging && ball().mode === 'free');
+      for (let i = 0; i < 3; i++) g.frame(1 / 60); check('and a picture shows what is missing', g.bubble.sprite.visible && g.bubble.pic === 'launch', g.bubble.pic);
+      onPad(); go(1, 0); run(1.6); keys(0, 0); check('walking into the button does nothing', L().presses === 0 && ball().mode === 'pad', `x ${n1(pos.x)}`);
+      place(112.2, -2.2, 0.5); run(1.5); check('nor does standing on it', L().presses === 0 && pos.y > 0.4, `y ${n1(pos.y)}`);
+      for (const deg of [45, 27]) { angle(deg); for (let i = 0; i < 90; i++) g.frame(1 / 60); const v = g.stage.irisCentre.clone(); const seen = [[117, 1.2, 0.9], [121, 6, 0.9]].every((q) => { g.stage.toScreen(pos.clone().set(...q), v); return v.x > 0.04 && v.x < 0.96 && v.y > 0.04 && v.y < 0.96; }); check(`${deg}°: from the button, the pad and the edge of the basket are in sight`, seen, `${n2(v.x)}, ${n2(v.y)}`); }
+      angle(45); onPad(); place(112.2, -2.2, 0.5); keys(0, 0, 'jump'); run(0.4); keys(0, 0); const up = run(4, () => L().hanging);
+      check('a hop on it throws the ball up on to the basket', up && ball().thrown && Math.abs(at().y - BASKET) < 0.05 && at().x > 122, where());
+      run(2); check('where it waits', ball().mode === 'free' && at().x > 122 && at().x < 135 && Math.abs(at().y - BASKET) < 0.05, where());
+
+      // --- up the thread
+      const thrown = (form = 0) => { fresh(5); clear(); setBall(126.6, 0.7, BASKET, 1.2); L().hang(); place(118.6, 0.9); p.setForm(form); };
+      for (const [how, f] of [['up', () => stick(0, 1)], ['right', () => stick(1, 0)], ['the way the path goes', () => go(1, 0)]]) for (const form of [0, 1]) {
+        thrown(form); place(119.9, 0.9); p.setForm(form); let t = 0; const ok = run(8, () => pos.y > BASKET - 0.05 && p.body.grounded && p.mode === 'play', () => { t += STEP; f(); }); keys(0, 0);
+        check(`holding ${how} climbs the thread${form ? ', stuffed too' : ''}`, ok && pos.x > 121.2 && t < 4 && !inside(), `${t.toFixed(1)}s, x ${n1(pos.x)}`);
+      }
+      thrown(); place(120.2, 0.9); stick(0, 1); run(1.2); keys(0, 0); const y0 = pos.y; run(3); check('letting go, the hero just hangs there', p.mode === 'climb' && Math.abs(pos.y - y0) < 0.05 && y0 > 2, n1(y0));
+      stick(0, -1); run(3, () => p.mode === 'play'); keys(0, 0); check('and down is down', p.mode === 'play' && pos.y < 0.1);
+      thrown(); place(120.2, 0.9); let t = 0; run(9, () => pos.x > 121.3 && p.mode === 'play', (q) => { t = q; stick(0, 1, ...(q % 0.3 < 0.1 ? ['jump'] : [])); }); check('jump goes up it faster', t < 1.9 && pos.y > 5.9, `${t.toFixed(1)}s`);
+      const grab = [-0.8, -0.4, 0, 0.4, 0.8].filter((dz) => { thrown(); place(118.5, 0.9 + dz); return run(6, () => p.mode === 'climb', () => go(1, 0)); }); check('anywhere in front of it is near enough to catch hold', grab.length === 5, grab.join(', '));
+      thrown(); place(119, 0.4); for (let i = 0; i < 6; i++) g.frame(1 / 60); check('a picture shows how, beside it', g.bubble.sprite.visible && g.bubble.pic === 'climb', g.bubble.pic);
+      thrown(); start(); run(20, () => pos.y > 5.9 && p.body.grounded, () => drive()); go(-1, 0, 'jump'); run(3, () => pos.y < 0.1 && p.body.grounded); keys(0, 0); run(0.5); const down = p.mode === 'play' && pos.y < 0.6; start(); check('after jumping down again the thread is still there to climb', down && run(20, () => pos.y > 5.9 && p.body.grounded, () => drive()), where());
+      set(124, 0, BASKET, 1.15, 1.7); run(5, null, () => go(-1, 0)); keys(0, 0); run(1); check('the ball cannot be pushed back over the edge', at().x > 121.5 && at().y > 5.9, where());
+
+      // --- there is no other way up
+      const flowers = g.entities.filter((e) => e.picked !== undefined && e.kind === 'bloom'); check('the only flower is on top of the basket', flowers.length === 1 && flowers[0].body.pos.x > 121, flowers.map((e) => n1(e.body.pos.x)).join());
+      let best = 0, over = 0, tries = 0;
+      const mope = (z) => { const m = mopes()[0]; m.body.pos.set(119.6, 0, z); m.active = true; m.mend(g); };
+      for (const [form, setup] of [[0], [1], [1, (z) => setBall(117, 0.9, 0, 1.25)], [1, (z) => setBall(119, z, 0, 1.25)], [0, mope], [1, mope]]) for (const run0 of [3, 10]) for (const z of [-3, -1.4, 0.9, 2.6]) for (const off of [0.3, 0.8, 1.4, 2.2, 3.2, 4.2]) {
+        fresh(5); if (setup !== mope) clear(); setup?.(z); place(120.6 - off - run0, z); p.setForm(form); tries++;
+        go(1, 0, 'run'); run(3, () => pos.x > 120.6 - off);
+        run(1.6, null, (t) => { go(1, 0, 'run', ...(t % 0.5 < 0.42 ? ['jump'] : [])); best = Math.max(best, pos.y); }); keys(0, 0); run(0.5); if (pos.x > 121 || pos.y > 5.9) over++;
+      }
+      check('the basket cannot be jumped, not off the ball or a cushion either', !over && best < 5.6, `${tries} tries, the highest ${n2(best)} of ${BASKET}`);
+      fresh(5); clear(); trek(99.8, -6.3, 1.6); for (const [x, y] of [[109, 5.4], [104.4, 3.4]]) for (const dz of [0, 0.3, 0.6]) { place(x, -6.3, y); p.setForm(1); go(1, dz, 'run', 'jump'); run(3, () => pos.y < 0.1 && p.body.grounded); if (pos.x > 121 && pos.y > 5) over++; } check('nor reached from the tall things on the lawn', !over);
+    }
+
+    if (part === 'hoop') {
+      // --- too big
+      const through = []; let rammed = 0, shown = 0;
+      for (const r of [1.06, 0.95, 0.88, GAP + 0.005]) for (const z of [-2, -1, -0.5, 0, 0.5, 1, 2]) for (const btn of [[], ['run']]) {
+        set(200.4, z, 0, r); rammed++; let far = 0;
+        run(3, () => K.jams > 1, () => { go(1, -(at().z) * 0.2, ...btn); far = Math.max(far, at().x); if (ball().r < GAP + 0.004) ball().r = GAP + 0.004; }); if (far > 203.2 || at().x > 203) through.push(`${r} at ${z}`); if (K.jams && g.bubbleT > 0) shown++;
+      }
+      check('too big, the ball never gets through the hoop, wherever and however hard it is pushed', !through.length, `${rammed} tries ${through.join(' | ')}`);
+      check('it sticks in it, and a picture shows why', shown > rammed / 3 && g.bubble.pic === 'squeeze', `${shown} of ${rammed}`);
+      set(200, 0, 0, 1); run(4, () => K.jams, () => go(1, 0)); keys(0, 0); run(1.5); check('and springs back out, with room behind it', K.jams === 1 && at().x < 202 && ball().mode === 'free' && !inside(), where());
+
+      // --- how it gets there, and how it gets small enough
+      set(181, 0, LAST, 1.05); start(); run(20, () => at().x > 184.8, () => drive()); keys(0, 0); const hit = run(12, () => K.jams > 0), size = ball().r;
+      check('let go at the top of the last slope, it rolls into the hoop all by itself and sticks', hit && size > GAP + 0.06, `r ${n2(size)}`);
+      const laid = K.trail.laid; run(2); let t = 0; const fit = run(90, () => ball().fits, () => { t += STEP; drive(); }); const more = K.trail.laid - laid;
+      check('rolling it round the yard makes it fit: enough of it to notice, not enough to bore', fit && more > 15 && more < 50, `${more.toFixed(0)} more tiles, ${t.toFixed(0)}s`);
+      check('and then it goes through and home', run(30, () => K.scene, () => drive()), where());
+      set(198, 0, 0, size); start(); t = 0; const ram = run(240, () => ball().fits, () => { t += STEP; herd(202, 0); }); check('somebody who only ever rams the hoop gets there too', ram, `${t.toFixed(0)}s, ${K.jams} jams`);
+
+      // --- small enough
+      const stuck = [];
+      for (const r of [GAP - 0.005, 0.75, 0.66]) for (const z of [-1, -0.6, 0, 0.6, 1]) { set(200.6, z, 0, r); start(); if (!run(12, () => at().x > 204, () => herd(at().x + 2.5, 0))) stuck.push(`${r} at ${z}`); }
+      check('small enough, it goes through', !stuck.length, stuck.join(' | '));
+      check('as small as it can get, it still gets home', (() => { set(206, 0, 0, 0.66); start(); return run(20, () => K.scene, () => drive()); })(), where());
+      fresh(5); clear(); setBall(196, 1.5, 0, 1); place(201, 0); go(1, 0); const a = run(3, () => pos.x > 204.5); go(-1, 0); const b = run(3, () => pos.x < 201.5); keys(0, 0); check('the hero can always walk through, there and back', a && b, n1(pos.x));
+    }
+
+    if (part === 'shell') {
+      // --- the level itself
+      fresh(5); const solids = g.world.solids.size, wall = JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort());
+      check('level 3 loads, with a snail waiting', document.querySelector('#btn-play').textContent.includes('Knitting') && document.querySelectorAll('#levels button').length === 3 && document.querySelector('#levels [aria-current]').textContent === '3');
+      sweep();
+      const hang = [...g.world.solids].filter((s) => s.tag !== 'wall' && !s.ref && s.y0 > 0.01 && g.world.floorBelow((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, 0.1, s.y0 + 0.02) < s.y0 - 0.1);
+      check('nothing solid floats in the air', !hang.length, hang.length);
+
+      // --- the opening scene
+      g.newGame(); keys(0, 0); const has = () => K.lost.shell.visible;
+      run(0.5); const before = has() && ball().mode === 'away' && !ball().root.visible; run(6, () => K.flown >= 0); const hit = !has() && K.shell.visible;
+      let far = 0, yarn = 0; run(6, () => K.flown < 0, () => { far = Math.max(far, K.shell.position.x); yarn = Math.max(yarn, K.fluff.filter((f) => f.visible).length); });
+      check('the kitten bats the shell off the snail', before && hit); check('it bounces off and picks up yarn as it goes', far > 40 && yarn === 3, `${yarn} colours, to x ${n1(far)}`);
+      check('and is a huge ball by the time it lies still', ball().mode === 'free' && ball().root.visible && ball().r === 1.5 && Math.abs(at().x - 53) < 0.1 && !K.shell.visible);
+      for (let i = 0; i < 120; i++) g.frame(1 / 60); check('the snail is sad without it', K.lost.pose === 'sad', K.lost.pose);
+      for (const to of [6, 14, 49]) { g.newGame(); run(0.1); place(to, 0); run(1.5); check(`a child who is at ${to} already misses nothing`, ball().mode === 'free' || run(5, () => ball().mode === 'free'), ball().mode); }
+      g.newGame(); keys(1, 0, 'run'); start(); check('nor one who sets off at once', run(25, () => pos.x > 48, () => walk(1, (1.6 - pos.z) * 0.5, 'run')) && ball().mode === 'free', where());
+
+      // --- snails
+      const snails = () => g.entities.filter((e) => e.glad !== undefined);
+      fresh(5); clear(); const all = snails(), afloat = all.filter((e) => !e.def.wall && Math.abs(g.world.floorBelow(e.body.pos.x, e.body.pos.z, 0.2, e.body.pos.y + 0.2) - e.body.pos.y) > 0.05);
+      const xs = all.map((e) => e.body.pos.x).sort((a, b) => a - b), gap = Math.max(...xs.map((x, i) => x - (xs[i - 1] ?? 0)));
+      check('there are snails all along the way, none of them in the air', all.length > 12 && !afloat.length && gap < 45, `${all.length} snails, at most ${gap.toFixed(0)} tiles apart`);
+      fresh(5); clear(); const s = snails().find((e) => Math.abs(e.body.pos.x - 49.6) < 0.1); place(48.4, -2.8); p.facing = Math.PI / 2; punch(); run(2.5); const one = g.buttons; punch(); run(2.5);
+      check('a pat gets a button out of one, once', one === 1 && g.buttons === 1, `${one}, then ${g.buttons}`);
+      place(s.body.pos.x, s.body.pos.z); run(0.3); check('it hides when somebody comes too near', s.hide > 0); place(44, 0, 3); run(1.5); check('and comes out again', s.hide <= 0);
+      check('and is never in the way', (() => { place(47.6, -2.8); go(1, 0); const ok = run(2, () => pos.x > 51); keys(0, 0); return ok; })());
+      // The one without a shell is always a bit ahead, and never seen to jump there.
+      fresh(5); let seen = 0, was = K.lost.root.position.x; const spots = new Set(); start();
+      run(200, () => K.scene, () => { drive(); const x = K.lost.root.position.x; if (x !== was && (Math.abs(x - pos.x) < 17 || Math.abs(was - pos.x) < 17)) seen++; if (Math.abs(x - pos.x) < 12) spots.add(Math.round(x)); was = x; });
+      check('the snail without a shell turns up along the way, and is home in time', spots.size >= 4 && spots.has(213) && !seen, [...spots].join(', '));
+
+      // --- the ending scene
+      const q = K; let least = 9; keys(1, 0, 'jump'); run(30, () => g.mode === 'win', () => { if (q.scene) least = Math.min(least, ball().r); }); keys(0, 0);
+      check('the ending: the last yarn comes off, the snail is back in its shell, and the level is won', g.mode === 'win' && q.done && has() && least < 0.6 && !ball().root.visible, `${g.mode}, r ${n2(least)}`);
+      check('the snail wiggles, and so do its friends', K.lost.pose === 'glad' && snails().every((e) => e.glad));
+      for (const [x, z] of [[207, 3], [215, -2], [213, 3], [208.8, -2.6]]) { set(208.7, 0.4, 0, 0.8, x - 208.7, z - 0.4); start(); const ok = run(20, () => K.scene, () => drive()); check(`it starts whichever side the hero comes from (${x}, ${z})`, ok && run(30, () => g.mode === 'win'), g.mode); }
+
+      // --- a ball where no ball should be
+      const lost = [];
+      for (const [x, y, z] of [[87, -3, 0], [149, -3, 1], [172, -3, -2], [25.8, -3, 0], [60, 1, 6], [104, 0, -9], [131, 5, 9], [-30, 0, 0], [240, 3, 0], [NaN, 0, 0], [196, NaN, 0], [60, 0, NaN]]) {
+        fresh(5); clear(); setBall(x, z, y, 1.1); ball().thrown = x > 121; let odd = 0; run(3, null, () => { if (!Number.isFinite(pos.x + pos.y + pos.z + g.kitten.now.wrist.x)) odd++; }); const f = g.world.floorBelow(at().x, at().z, 0.3, at().y + 0.5);
+        if (ball().mode !== 'free' || Math.abs(f - at().y) > 0.4 || Math.abs(at().z) > 3 || odd) lost.push(`${x},${y},${z}: ${where()}`);
+      }
+      check('a ball that falls or gets out of the level is brought back', !lost.length, lost.join(' | '));
+
+      // --- the rips
+      for (const [i, edge, y, far] of [[0, 24, 0, 27.6], [1, 82, PILE, 92], [2, 142, BASKET, 156]]) {
+        const site = () => g.mending.sites[i], name = `rip ${i + 1}`;
+        fresh(5); clear(); g.oops.length = 0;
+        const fall = () => { const n = g.oops.length; place(edge - 1.4, 1.5, y); pos.set((edge + far) / 2, y - 3 + (i ? 0 : 1), -3); run(5, () => g.oops.length > n); run(5, () => p.mode === 'play' && p.body.grounded); };
+        fall(); check(`${name}: the scarf brings the hero back up beside it`, pos.x < edge && Math.abs(pos.y - y) < 0.05, where()); fall(); const early = !!site().kit; fall();
+        check(`${name}: the third fall brings out the knitting kit, not before`, !early && !!site().kit); if (!site().kit) continue;
+        const k = site().kit.pos; place(k.x - 1.2, k.z, k.y); punch(); run(3); const z = i ? 2.4 : 0; place(edge - 1.2, z, y); g.oops.length = 0; go(1, 0); run(6, () => pos.x > far + 0.6); keys(0, 0);
+        check(`${name}: which knits a bridge that leads across`, !!site().bridge && pos.x > far + 0.5 && !g.oops.length, where());
+        if (i) { setBall(edge - 3, -1.9, y, 1.2); place(edge - 5, -1.9, y); check(`${name}: and leaves the needles free for the ball`, run(12, () => at().x > far + 1, () => herd(edge + 1, -1.9)), where()); }
+      }
+      for (const [name, from, to, y] of [['rip 2', 80, 93, PILE], ['rip 3', 140, 157, BASKET]]) { fresh(5); clear(); setBall(100, 0); place(from, 2, y); g.oops.length = 0; start(); run(15, () => pos.x > to, () => walk(1, (2 - pos.z) * 0.8)); check(`${name}: can be hopped over, from one tall thing to the next, at a walk`, pos.x > to && !g.oops.length, `x ${n1(pos.x)}, ${g.oops.length} falls`); }
+      fresh(5); clear(); place(164, 1.6); g.oops.length = 0; run(12, () => pos.x > 179, () => go(1, (bend(pos.x + 0.6) - pos.z) * 1.5)); const ways = [-1, 1].map((d) => { place(172, bend(172), 2.2); run(0.4); go(0, d); run(1.5); go(0, d, 'jump'); run(1.5); return Math.abs(pos.z - bend(pos.x)) < 1.6 && pos.y > 1; }); keys(0, 0);
+      check('the bent slope can be walked, and nobody falls off its sides, not even with a hop', ways.every(Boolean) && !g.oops.length, `${g.oops.length} falls`);
+
+      // --- stars
+      for (const [name, x, z, y, steps] of [['star 1: up the jumpers and over two cones', 30, -1.5, 0, [[32.7, -1.5, 1.5], [36.6, -2.4, 3], [37, -6.2, 4.5], [41.4, -6.2, 6]]], ['star 2: up the lawn', 97.8, -5, 0, [[99.8, -6.3, 1.6], [103.8, -6.3, 3.4], [108.1, -6.3, 5.4]]], ['star 3: off the last pile', 180.5, -1, LAST, [[183.4, -2.9, LAST], [186.9, -6.3, 4.6], [191.5, -6.3, 6]]]]) {
+        const i = Number(name[5]) - 1; fresh(5); clear(); place(x, z, y); const at = steps.findIndex(([a, b, c]) => !trek(a, b, c)); run(0.6); check(name, at < 0 && g.golds[i], at < 0 ? '' : `stopped at step ${at + 1}: ${where()}`);
+      }
+
+      // --- nowhere to get stuck: from anywhere at all there is a way on, and only one way past the basket
+      for (const hanging of [false, true]) {
+        fresh(5); clear(); K.settle(); setBall(53, 0);
+        const R = 0.33, G = 0.4, seen = new Map(), spots = [];
+        const free = (x, y, z) => { let ok = true; g.world.query(x - R, x + R, y + 0.36, y + 1.1, z - R, z + R, () => { ok = false; return true; }); return ok; };
+        for (let i = -20; i * G < 218; i++) for (let k = -24; k <= 8; k++) { const x = i * G, z = k * G; let y = 30; for (let n = 0; n < 6; n++) { y = g.world.floorBelow(x, z, R, y); if (y < -1) break; if (free(x, y, z)) { const s = { i, k, x, y, z, ok: false }; spots.push(s); const id = `${i},${k}`; seen.set(id, [...(seen.get(id) ?? []), s]); } y -= 0.3; } }
+        const todo = spots.filter((s) => s.x > 205 && s.y < 0.1); todo.forEach((s) => (s.ok = true)); const reach = (s) => { if (!s.ok) { s.ok = true; todo.push(s); } };
+        while (todo.length) {
+          const t = todo.pop();
+          if (hanging && t.x > 121 && t.x < 122.5 && t.y > 5.9) spots.filter((s) => Math.abs(s.x - 120.4) < 0.45 && Math.abs(s.z - 0.9) < 0.8 && s.y < 0.1).forEach(reach);
+          if (t.x > 27.2 && t.x < 28.2 && t.y < 0.1) for (let i = 58; i <= 60; i++) (seen.get(`${i},${t.k}`) ?? []).forEach(reach); // a short jump over the first rip
+          for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) for (const s of seen.get(`${t.i + a},${t.k + b}`) ?? []) if (!s.ok && t.y - s.y < 3.6) reach(s);
+        }
+        const stuck = spots.filter((s) => !s.ok);
+        if (hanging) check('with the thread up, every spot in the level has a way on', !stuck.length, `${spots.length} spots, ${stuck.length} stuck ${stuck.slice(0, 4).map((s) => `${n1(s.x)},${n1(s.y)},${n1(s.z)}`).join(' | ')}`);
+        else check('without it, there is no way past the foot of the basket', !spots.some((s) => s.x < 120.6 && s.ok) && spots.every((s) => s.x < 121 || s.ok), `${stuck.length} of ${spots.length} spots`);
+      }
+
+      // --- and it can all be put back
+      fresh(5); start(); run(60, () => at().x > 130, () => drive()); g.newGame(); run(0.1);
+      check('a new game puts everything back', ball().mode === 'away' && ball().r === 1.5 && !K.launcher.hanging && has() && !K.trail.laid && K.spot === -1 && g.entities.filter((e) => e.fetched !== undefined).length === 1);
+      for (let i = 0; i < 3; i++) g.newGame(); check('and leaves nothing behind', g.world.solids.size === solids && JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort()) === wall, `${g.world.solids.size} of ${solids} solids`);
+    }
+
+    // --- a hero who has gone on without the ball: there is always a way back to it, with bridges knitted and without
+    if (part === 'behind') {
+      const BALLS = [ // where it lies, how big, and where the hero may have got to
+        ['at the start', 53, 0, 0, 1.5, 61, [78, 86, 95, 110, 119]], ['on the first pile', 77, -1, PILE, 1.3, 81, [86, 90, 95, 110, 119]],
+        ['on the basket', 130, 0, BASKET, 1.1, 141, [145, 150, 154, 158, 163, 173, 181, 187, 195, 208]], ['before the bent slope', 160.5, 0.6, 0, 1.08, 165, [173, 181, 187, 195, 208]],
+        ['on the last pile', 181, -0.6, LAST, 1.06, 183.5, [187, 195, 208]], ['in the yard, too big', 201, 0, 0, 1, 202, [206, 208, 215]], ['in the yard, small enough', 201.3, 0, 0, 0.7, 202, [206, 208, 215]],
+      ];
+      const R = 0.33, G = 0.4, empty = (x, z, y0, y1) => { let ok = true; g.world.query(x - R, x + R, y0, y1, z - R, z + R, () => { ok = false; return true; }); return ok; };
+      for (const knitted of [false, true]) {
+        const how = knitted ? 'over the knitted bridges' : 'without a bridge';
+        const ready = (x) => { fresh(5); clear(); if (knitted) { g.mending.offerAll(); for (const q of g.mending.sites) g.mending.knit(q); run(8); } place(x, x > 166 && x < 178 ? bend(x) : 2, 9); pos.y = g.world.floorBelow(x, pos.z, 0.3, 9) + 0.01; run(0.3); };
+        ready(5); setBall(-6, 0);
+        const seen = new Map(), all = [];
+        for (let i = 110; i * G < 218; i++) for (let k = -24; k <= 8; k++) { const x = i * G, z = k * G; let y = 30; for (let n = 0; n < 6; n++) { y = g.world.floorBelow(x, z, R, y); if (y < -1) break; if (empty(x, z, y + 0.36, y + 1.1)) { const q = { i, k, x, y, z }, id = `${i},${k}`; all.push(q); seen.set(id, [...(seen.get(id) ?? []), q]); } y -= 0.3; } }
+        const bad = [];
+        for (const [name, bx, , by, , end] of BALLS) {
+          const ok = new Set(all.filter((q) => q.x > bx - 3 && q.x < end && Math.abs(q.y - by) < 0.1 && Math.abs(q.z) < 3)), todo = [...ok];
+          while (todo.length) {
+            const t = todo.pop();
+            // To get up somewhere there has to be room to jump first.
+            for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) for (const q of seen.get(`${t.i + a},${t.k + b}`) ?? []) if (!ok.has(q) && t.y - q.y < 3.6 && (t.y - q.y < 0.4 || empty(q.x, q.z, q.y + 0.36, t.y + 1.1))) { ok.add(q); todo.push(q); }
+          }
+          const lost = all.filter((q) => q.x > end && !ok.has(q)); if (lost.length) bad.push(`${name}: ${lost.length} from ${lost.slice(0, 2).map((q) => `${n1(q.x)},${n1(q.y)},${n1(q.z)}`).join(' ')}`);
+        }
+        check(`${how}: from every spot further on there is a way back to the ball`, !bad.length, `${all.length} spots ${bad.join(' | ')}`);
+        for (const [name, bx, bz, by, r, end, spots] of BALLS) {
+          const slow = [], fail = [];
+          for (const x of spots) for (const deg of [45, 27]) { ready(x); setBall(bx, bz, by, r); ball().thrown = bx > 121; angle(deg); start(); g.oops.length = 0; let t = 0; if (!run(90, () => at().x > end + 1.2 || K.scene, () => { t += STEP; drive(); })) fail.push(`${x} at ${deg}°: ${where()}, ${g.oops.length} falls`); slow.push(t); }
+          angle(45); check(`${how}: the ball ${name}, the hero ahead: they go back and push it on`, !fail.length, `${slow.length} tries, the slowest ${Math.max(...slow).toFixed(0)}s ${fail.slice(0, 3).join(' | ')}`);
+        }
+      }
+      // The same help from the far side as from the near one.
+      for (const [i, x0, x1, y0, stones] of [[1, 82, 92, PILE, [85.4, 89.8]], [2, 142, 156, BASKET, [145.3, 149.6, 153.7]]]) {
+        const site = () => g.mending.sites[i], name = `rip ${i + 1}, from the far side`;
+        fresh(5); clear(); setBall(60, 0); place(x1 + 3, 2); const early = [];
+        for (let n = 0; n < 3; n++) { early.push(!!site().kit); const was = g.oops.length; place(x1 + 1.4, 2); run(0.3); pos.set((x0 + x1) / 2, -2, -3); run(5, () => g.oops.length > was); run(5, () => p.mode === 'play' && p.body.grounded); }
+        const kit = site().kit; check(`${name}: three falls bring out the kit there`, kit && !early.some(Boolean) && kit.pos.x > x1 && pos.x > kit.pos.x + 0.7 && pos.y < 0.1, where()); if (!kit) continue;
+        punch(); run(8); start(); g.oops.length = 0; const up = run(12, () => pos.x < x0 - 0.5 && p.body.grounded, () => walk(-1, (2 - pos.z) * 0.8));
+        check(`${name}: and its bridge leads back up`, site().bridge && up && Math.abs(pos.y - y0) < 0.2 && !g.oops.length, where());
+        // Knitted while somebody is in the middle of it.
+        const odd = []; let under = 0;
+        for (const x of [...stones, ...stones.map((q) => q + 1.9), x0 - 0.2, x1 + 0.2]) for (const high of [0, 1.2, 3]) for (const z of [0.1, 2, 3]) {
+          fresh(5); clear(); setBall(60, 0); g.mending.offer(site(), -1, 2); place(x, z, 9); pos.y = Math.max(-1, g.world.floorBelow(x, z, 0.3, 9)) + 0.01 + high; if (!empty(x, z, pos.y + 0.005, pos.y + 1.2)) continue; under++; const [ax, falls] = [pos.x, g.oops.length]; g.mending.knit(site()); let far = 0;
+          run(5, null, () => { if (p.mode === 'play' && g.oops.length === falls) far = Math.max(far, Math.abs(pos.x - ax)); }); run(3, () => p.mode === 'play' && p.body.grounded);
+          if (far > 0.5 || inside() || !p.body.grounded) odd.push(`${n1(x)},${n1(z)} +${high}: moved ${n1(far)}, ${where()}`);
+        }
+        check(`rip ${i + 1}: a bridge that is knitted under somebody lifts them on top`, !odd.length && under > 30, `${under} tries ${odd.slice(0, 3).join(' | ')}`);
+        // The kit beside the ball.
+        const jammed = []; let n = 0;
+        for (const kz of [0, 1.5, 3]) for (let x = x1 + 1.6; x < x1 + 5; x += 0.8) for (const z of [-2, -0.8, 0.4, 1.6, 2.8]) for (const r of i === 1 ? [1.3, 1.15] : [1.12, 1.05]) {
+          fresh(5); clear(); g.mending.offer(site(), 1, kz); setBall(x, z, 0, r); ball().thrown = i > 1; place(x1 + 7, 0); run(1); start(); n++; if (!run(60, () => (i === 1 ? ball().mode === 'pad' : at().x > 179), () => drive())) jammed.push(`kit ${kz}, ball ${n1(x)},${n1(z)}: ${where()}`);
+        }
+        check(`rip ${i + 1}: a kit on the far side never pins the ball`, !jammed.length, `${n} tries ${jammed.slice(0, 3).join(' | ')}`);
+      }
+    }
+
+    // --- the ball in every place it can be, at every size it can have there, and into every corner
+    if (part === 'drops' || part === 'shoves') {
+      const PLACES = [
+        ['before the first slope', 47.5, 61, 0, [1.5, 1.27], () => at().x > 74], ['on the first pile', 74.2, 81, PILE, [1.45, 1.26], () => at().x > 94],
+        ['between the needles and the pad', 94, 119.4, 0, [1.3, 1.15], () => ball().mode === 'pad'], ['on the basket', 122.5, 141, BASKET, [1.2, 1.05], () => at().x > 157.7],
+        ['before the bent slope', 157.7, 165, 0, [1.15, 1.05], () => at().x > 179], ['on the last pile', 179.2, 184, LAST, [1.1, 1.05], () => at().x > 191],
+        ['in the yard', 190.5, 201.6, 0, [1.1, 0.95, 0.7], () => at().x > 204], ['at home', 204.5, 218, 0, [0.83, 0.67], () => K.scene],
+      ];
+      for (const [name, x0, x1, y, sizes, goal] of PLACES) {
+        const bad = []; let tries = 0, slow = 0, stuck = 0;
+        const finish = (what) => { tries++; start(); if (inside()) stuck++; let t = 0; const ok = run(60, goal, () => { t += STEP; drive(); }); slow = Math.max(slow, t); if (!ok) bad.push(`${what}: ${where()}`); };
+        for (const r of sizes) {
+          if (part === 'drops') for (let x = x0; x <= x1; x += 0.9) for (let z = -3.3; z < 3.4; z += 1.1) { fresh(5); clear(); setBall(x, z, y, r); place(Math.max(x0 - 0.3, x - 3), 0, y); run(1.2); finish(`${n1(x)},${n1(z)} r ${r}`); }
+          else for (let k = 0; k < 16; k++) for (const f of [0.2, 0.5, 0.85]) {
+            const a = (k / 16) * Math.PI * 2, [c, s] = [Math.cos(a), Math.sin(a)], x = x0 + (x1 - x0) * f, hx = Math.max(x0 - 0.3, x - c * (r + 0.4)), hz = Math.max(-3.1, Math.min(3.1, -s * (r + 0.4)));
+            fresh(5); clear(); setBall(x, 0, y, r); place(hx, hz, g.world.floorBelow(hx, hz, 0.3, y + 1.5)); if (run(5, goal, () => go(c, s))) continue; keys(0, 0); run(1.5); finish(`${Math.round(a * 57.3)}° from ${n1(x)} r ${r}`);
+          }
+        }
+        check(part === 'drops' ? `${name}: wherever the ball lies, it can be pushed on from there` : `${name}: shoved into any edge or corner, it can be got out and pushed on`, !bad.length && !stuck, `${tries} tries, the slowest ${slow.toFixed(0)}s ${bad.slice(0, 3).join(' | ')}`);
+      }
+    }
+
+    // --- all of it, from start to finish
+    if (part === 'walk' || part === 'run') for (const deg of [45, 27]) {
+      fresh(2.5); angle(deg); start(); g.oops.length = 0; let t = 0, grew = 0, was = 9, early = 0, climbed = 0, jams = 0;
+      const ok = run(300, () => g.mode === 'win', () => {
+        t += STEP; drive(...(part === 'run' ? ['run'] : [])); grew = Math.max(grew, ball().r - was); was = ball().r;
+        if (pos.x > 121.5 && !climbed) { climbed = p.climbed; if (!ball().thrown) early++; } if (!jams && ball().fits) jams = K.jams || -1;
+      });
+      check(`${deg}°: a tidy bot finishes level 3 (${part})`, ok, `${t.toFixed(0)}s, ${ball().slips} slips, ${K.jams} jams, ${g.oops.length} falls, ${K.trail.laid.toFixed(0)} tiles of yarn ${ok ? '' : where()}`);
+      check(`${deg}°: on the way it climbed the thread, and was stuck in the hoop before it fitted`, !early && climbed > 4 && jams > 0 && grew <= 0, `climbed ${n1(climbed)}`);
+      angle(45);
+    }
+    // A clumsy child who has the right idea about half to two thirds of the time: aims badly, wanders, stops, and mashes both buttons.
+    if (part.startsWith('child')) for (let i = 0; i < 4; i++) {
+      const id = (Number(part.slice(5)) - 1) * 4 + i + 1, wild = id > 12; let seed = id * 7919; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+      fresh(2.5); angle(id % 2 ? 45 : 27); start(); g.oops.length = 0;
+      let turn = 0, mood = 0, off = 0, rx = 0, ry = 0, press = 0, rest = 0.5, grip = 1, t = 0, best = 0, since = 0, worst = 0, spot = '', small = 9;
+      const ok = run(1200, () => g.mode === 'win', () => {
+        t += STEP; const b = ball(), far = b.mode === 'away' ? pos.x : at().x + pos.x + pos.y + (b.mode === 'pad' ? 5 : 0) + (K.launcher.hanging ? 5 : 0);
+        if (far > best + 1 || b.r < small - 0.02) { if (t - since > worst) { worst = t - since; spot = `ball at ${at().x.toFixed(0)}`; } best = Math.max(best, far); small = b.r; since = t; }
+        if ((turn -= STEP) <= 0) { turn = 0.4 + rnd() * 1.2; const q = rnd(), a = rnd() * 7, good = wild ? 0.5 : 0.65; mood = q < good ? 0 : q < good + 0.12 ? 1 : 2; off = (rnd() * 2 - 1) * (wild ? 0.9 : 0.7); [rx, ry] = [Math.cos(a), Math.sin(a)]; }
+        if ((press -= STEP) <= 0 && (rest -= STEP) <= 0) { press = 0.08 + rnd() * 0.5; rest = 0.3 + rnd() * 2.2; }
+        if ((grip -= STEP) < -0.12) grip = 1 + rnd() * 5;
+        drive(); let { x, y } = g.input.script; const j = held.has('jump') || press > 0;
+        if (mood === 1) x = y = 0; else if (mood === 2) [x, y] = [rx, ry]; else [x, y] = [x * Math.cos(off) - y * Math.sin(off), x * Math.sin(off) + y * Math.cos(off)];
+        stick(x, y, ...(j ? ['jump'] : []), ...(grip < 0 ? ['use'] : []));
+      });
+      check(`clumsy small child ${id}${wild ? ' (very)' : ''} finishes level 3`, ok, `${(t / 60).toFixed(1)} min, ${g.oops.filter((o) => o.cause === 'fell').length} falls, ${ball().slips} slips, ${K.jams} jams, longest without getting on ${worst.toFixed(0)}s with the ${spot} ${ok ? '' : where()}`);
+      angle(45);
+    }
+    check(`the hero never jumps about by itself (3${part})`, leapt.far < 0.4, `${leapt.far.toFixed(2)} in one step, ${leapt.at}`);
+    return out;
+  }
+
   // --- level 2
   const all = () => g.entities.filter((e) => e.tipped !== undefined);
   const at = (x, y = 0) => all().find((e) => Math.abs(e.x - x) < 0.01 && Math.abs(e.y - y) < 0.01);
@@ -716,7 +1133,7 @@ async function suite(part) {
   if (part === 'biscuits') {
     const solids = (fresh(5), g.world.solids.size);
     const walls = JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort());
-    check('level 2 loads, with a mouse waiting', document.querySelector('#btn-play').textContent.includes('Picnic') && document.querySelectorAll('#levels button').length === 2 && document.querySelector('#levels [aria-current]').textContent === '2');
+    check('level 2 loads, with a mouse waiting', document.querySelector('#btn-play').textContent.includes('Picnic') && document.querySelectorAll('#levels button').length === 3 && document.querySelector('#levels [aria-current]').textContent === '2');
     sweep();
     const hang = [...g.world.solids].filter((s) => s.tag !== 'wall' && s.y0 > 0.01 && g.world.floorBelow((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, 0.1, s.y0 + 0.02) < s.y0 - 0.1);
     check('nothing solid floats in the air', !hang.length, hang.length);

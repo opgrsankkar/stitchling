@@ -11,6 +11,7 @@ import { Player } from './entities/player';
 import { Biscuit } from './entities/biscuit';
 import { Stack } from './entities/stack';
 import { Purse } from './entities/purse';
+import { Basket } from './level/basket';
 import { Kitten } from './level/kitten';
 import { LEVEL } from './level/current';
 import { Level } from './level/level';
@@ -51,7 +52,10 @@ export class Game {
   mending: Mending;
   pocket: Pocket;
   kitten: Kitten;
-  zip: Zip;
+  /** Only in a level that ends with one. */
+  zip: Zip | null;
+  /** Only in level 3: the ball, and everything about it. */
+  basket: Basket | null;
   /** Punches that hit something, this game. */
   landed = 0;
   /** Thought bubble over the hero, for things worth showing in a picture. */
@@ -99,7 +103,8 @@ export class Game {
     this.mending = new Mending(this);
     this.pocket = new Pocket(this);
     this.kitten = new Kitten(this);
-    this.zip = new Zip(this);
+    this.zip = LEVEL.zip ? new Zip(this) : null;
+    this.basket = LEVEL.shell ? new Basket(this) : null;
     this.stage.scene.add(this.bubble.sprite);
     canvas.addEventListener('pointerdown', (e) => {
       const s = this.mending.pick(e.clientX, e.clientY);
@@ -132,7 +137,8 @@ export class Game {
     this.scripts = [];
     this.mending.reset();
     this.kitten.reset();
-    this.zip.reset();
+    this.zip?.reset();
+    this.basket?.reset();
     this.bubbleT = 0;
     this.landed = 0;
     this.toppleT = 0;
@@ -155,7 +161,7 @@ export class Game {
 
   warp(x: number, z: number, y = 0) {
     this.scripts = [];
-    this.zip.release();
+    this.zip?.release();
     this.setZone(z > 100);
     this.player.mode = 'play';
     this.player.place(x, y + 0.01, z);
@@ -456,13 +462,13 @@ export class Game {
     p.update(dt, this);
     this.mending.update(dt);
     this.kitten.update(dt);
-    this.zip.update(dt);
+    this.zip?.update(dt);
     this.pocket.update();
 
     if (p.mode === 'play') {
       if (p.body.pos.y < -2.6) this.rescue();
     }
-    if (p.mode === 'play' || p.mode === 'zip') this.level.collect(this);
+    if (p.mode === 'play' || p.mode === 'zip' || p.mode === 'climb') this.level.collect(this);
 
     // The world holds its breath while the hero is caught by the scarf or in mid-pocket.
     if (p.mode !== 'rescue' && p.mode !== 'pocket') {
@@ -476,6 +482,7 @@ export class Game {
       }
       this.fight();
     }
+    this.basket?.update(dt);
     if (this.entities.some((e) => !e.alive)) {
       this.entities = this.entities.filter((e) => {
         if (!e.alive) e.root.removeFromParent();
@@ -559,12 +566,12 @@ export class Game {
     else {
       this.toppleT -= dt;
       const peek = this.toppleT > 0 ? clamp(this.topple - b.pos.x - 3, 0, 4) : 0;
-      this.look = damp(this.look, 1.7 + clamp(b.vel.x * 0.3, -2.2, 2.4) + this.kitten.peek + peek, 1.8, dt);
+      this.look = damp(this.look, 1.7 + clamp(b.vel.x * 0.3, -2.2, 2.4) + this.kitten.peek + (this.basket?.peek ?? 0) + peek, 1.8, dt);
       // Follow height only when the hero lands or strays, so jumps feel weighty.
       this.lift = damp(this.lift, this.view()[1], 1.8, dt);
       const y = b.pos.y;
       let want = this.camY;
-      if (b.grounded || p.mode === 'zip') want = p.mode === 'zip' ? 0 : y;
+      if (b.grounded || p.mode === 'zip' || p.mode === 'climb') want = p.mode === 'zip' ? 0 : y;
       else if (y > this.camY + 3.6) want = y - 3.6;
       else if (y < this.camY) want = y;
       this.camY = damp(this.camY, Math.max(-0.6, want), b.grounded ? 4.2 : 6.5, dt);
@@ -574,7 +581,7 @@ export class Game {
       f.y = damp(f.y, t.y, 9, dt);
       f.z = damp(f.z, t.z, 5, dt);
     }
-    this.stage.zoom = damp(this.stage.zoom, this.inPocket ? 1.12 : this.mode === 'title' ? 0.92 : Math.max(this.view()[0], this.toppleT > 0 ? 1 + clamp((this.toppleH - 3) * 0.12, 0, 0.5) : 1), this.inPocket ? 5 : 2.2, dt);
+    this.stage.zoom = damp(this.stage.zoom, this.inPocket ? 1.12 : this.mode === 'title' ? 0.92 : this.basket?.scene ? 0.7 : Math.max(this.view()[0], this.toppleT > 0 ? 1 + clamp((this.toppleH - 3) * 0.12, 0, 0.5) : 1), this.inPocket ? 5 : 2.2, dt);
     const c = p.body.pos.clone();
     c.y += 0.6;
     this.stage.toScreen(c, this.stage.irisCentre);
@@ -626,7 +633,8 @@ export class Game {
       this.mending.animate(dt);
       this.kitten.animate(dt);
       this.kitten.seam.animate(dt);
-      this.zip.animate(dt);
+      this.zip?.animate(dt);
+      this.basket?.animate(dt);
       this.bubbleT -= dt;
       // Shows the hand button beside a purse or a biscuit, until it has been used once.
       if (!this.landed && this.player.mode === 'play') {

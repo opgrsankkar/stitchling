@@ -13,12 +13,13 @@ import { Purse } from '../entities/purse';
 import { RibbonRoll } from '../entities/ribbon';
 import type { Enemy } from '../entities/entity';
 import { HALF, LEVEL, POCKET_Z, UNDERCUT, type SpoolDef } from './current';
+import { buildBasket } from './basketScenery';
 import { buildFood } from './food';
 import { buildPits } from './pits';
 import { looseThread } from './kitten';
 import { buildPocket, buildScenery } from './scenery';
 
-const QUILTS: [string, 'felt' | 'weave' | 'knit' | 'denim', ('plain' | 'dots' | 'gingham' | 'stripes' | 'stars' | 'zigzag')?][][] = [
+const QUILTS: [string, 'felt' | 'weave' | 'knit' | 'denim' | 'rib', ('plain' | 'dots' | 'gingham' | 'stripes' | 'stars' | 'zigzag')?][][] = [
   [['#a9c26a', 'felt'], ['#8fb35c', 'felt', 'dots'], ['#c3d08a', 'weave'], ['#9dc08a', 'felt', 'gingham'], ['#b8c76f', 'knit'], ['#e4d9a4', 'weave', 'stripes']],
   [['#eab95c', 'felt'], ['#e8cf96', 'weave'], ['#dd9a52', 'felt', 'dots'], ['#f0d9a0', 'felt', 'gingham'], ['#d9ab6a', 'knit']],
   [['#eab4bd', 'felt'], ['#cfb4dc', 'felt', 'dots'], ['#f1d6c8', 'weave'], ['#dd95a7', 'felt', 'gingham'], ['#c3a3cf', 'knit'], ['#f3dfd0', 'weave', 'zigzag']],
@@ -26,6 +27,9 @@ const QUILTS: [string, 'felt' | 'weave' | 'knit' | 'denim', ('plain' | 'dots' | 
   // Picnic blankets: red checks, and blue.
   [['#e8776a', 'felt', 'gingham'], ['#f3e3c3', 'weave'], ['#ee8f80', 'felt', 'dots'], ['#f3e3c3', 'felt', 'gingham'], ['#e8776a', 'weave', 'stripes']],
   [['#6fa8cf', 'felt', 'gingham'], ['#f3e3c3', 'weave'], ['#8cbfe0', 'felt', 'dots'], ['#f3e3c3', 'felt', 'gingham']],
+  // Knitting: oatmeal and rust, and heather.
+  [['#e0c598', 'knit'], ['#d99a72', 'knit', 'stripes'], ['#ecdcb8', 'knit'], ['#c9b07a', 'rib'], ['#e6b28c', 'knit', 'dots']],
+  [['#b9aed6', 'knit'], ['#d9cfe4', 'knit', 'stripes'], ['#a9c4bd', 'knit'], ['#c7b3cf', 'rib'], ['#e3dcd0', 'knit', 'dots']],
 ];
 
 /** Builds the stage once, and re-spawns its living parts for each new game. */
@@ -49,6 +53,7 @@ export class Level {
     this.buildSpools();
     this.buildProps();
     buildFood(this.outdoors, world);
+    buildBasket(this.outdoors, world);
     buildScenery(this.outdoors);
     looseThread(this.outdoors);
     buildPits(this.outdoors);
@@ -306,6 +311,7 @@ export class Level {
     LEVEL.golds.forEach(([x, y, z], i) => {
       if (i !== LEVEL.ribbon?.gold) game.spawn(new GoldButton(i, x, y, z, golds[i]));
     });
+    game.basket?.spawn();
     if (LEVEL.halfway) game.spawn(new HalfwayFlag(LEVEL.halfway.x, LEVEL.halfway.z));
   }
 

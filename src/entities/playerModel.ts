@@ -14,6 +14,10 @@ export interface Pose {
   skid: boolean;
   /** Running with the zip pull. */
   pull: boolean;
+  /** Leaning into something heavy, with both hands. */
+  push: boolean;
+  /** Going up a thread hand over hand: how far so far. */
+  climb: number | null;
   /** Under the flower parachute. */
   float: boolean;
   /** 0 = not tumbling, otherwise progress through the roll. */
@@ -356,7 +360,7 @@ export class PlayerModel {
     // Jelly spring for squash and stretch.
     this.squashV += (-this.squash * 420 - this.squashV * 20) * dt;
     this.squash = clamp(this.squash + this.squashV * dt, -0.42, 0.42);
-    const stretch = p.grounded || p.float ? 0 : clamp(Math.abs(p.vy) * 0.007, 0, 0.13);
+    const stretch = p.grounded || p.float || p.climb !== null ? 0 : clamp(Math.abs(p.vy) * 0.007, 0, 0.13);
     const sy = 1 + this.squash + stretch;
     const sx = 1 / Math.sqrt(Math.max(0.35, sy));
     this.root.scale.set(this.scale * sx, this.scale * sy, this.scale * sx);
@@ -376,6 +380,14 @@ export class PlayerModel {
     } else if (p.dangle) {
       lz = -2.75; rz = 2.75;
       ll = Math.sin(t * 9) * 0.6; rl = -ll; headZ = Math.sin(t * 4.2) * 0.12;
+    } else if (p.climb !== null) {
+      // One hand over the other, in time with the way up.
+      const k = Math.sin(p.climb * 4.2);
+      la = -2.55 - k * 0.5; ra = -2.55 + k * 0.5; lz = 0.14; rz = -0.14;
+      ll = -0.75 + k * 0.45; rl = -0.75 - k * 0.45; leanX = -0.08; roll = k * 0.06; headX = -0.3;
+    } else if (p.push) {
+      la = ra = -1.5 + (running ? s * 0.08 : 0); lz = -0.12; rz = 0.12; leanX = 0.34;
+      if (running) { ll = s * 0.9; rl = -ll; bob = Math.abs(c) * 0.05; }
     } else if (p.pull) {
       // Both hands on the pull, which is off to the hero's left.
       la = -1.35; lz = 0.75; ra = -0.75; rz = 1.15;

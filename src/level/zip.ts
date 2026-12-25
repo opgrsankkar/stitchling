@@ -9,7 +9,7 @@ import { Friend } from '../entities/friend';
 import { HALF, LEVEL } from './current';
 import { gloom } from './pits';
 
-const { x0, x1, near, far, start } = LEVEL.zip;
+const { x0, x1, near, far, start } = LEVEL.zip ?? { x0: 0, x1: 0, near: 0, far: 0, start: 0 };
 const MID = (near + far) / 2;
 /** Where the hero runs while holding the pull. */
 const LANE = near + 0.75;
@@ -30,7 +30,7 @@ export class Zip {
   at = start;
   held = false;
   done = false;
-  friend = new Friend(LEVEL.friend);
+  friend = new Friend(LEVEL.friend === 'snail' ? undefined : LEVEL.friend);
   private speed = 0;
   private grab = 0;
   private from = new THREE.Vector3();

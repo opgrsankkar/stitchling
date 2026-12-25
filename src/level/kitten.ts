@@ -23,7 +23,8 @@ export class Kitten {
   seam: Seam;
   private paw = new Paw();
   private now: PawPose = { wrist: v(), toes: v(), pads: v(), shoulder: v(), elbow: v(), bend: 1, splay: 0, curl: 0, press: 0 };
-  private friend = new Friend(LEVEL.friend);
+  /** Not in the level with the snail: there the paw gets something else. */
+  private friend = LEVEL.friend === 'snail' ? null : new Friend(LEVEL.friend);
   private t = 0;
   private beat = 0;
   private playing: { at: Act; keys: Key[]; t: number } | null = null;
@@ -38,7 +39,8 @@ export class Kitten {
   constructor(private game: Game) {
     this.seam = new Seam(game);
     this.hide.game = game;
-    this.root.add(this.paw.root, this.hide.root, this.friend.root, this.seam.root, this.cord.mesh, this.shade.root);
+    this.root.add(this.paw.root, this.hide.root, this.seam.root, this.cord.mesh, this.shade.root);
+    if (this.friend) this.root.add(this.friend.root);
     game.level.live.add(this.root);
   }
 
@@ -51,11 +53,12 @@ export class Kitten {
     this.twitch = 1;
     this.hide.reset();
     this.seam.close();
-    this.friend.root.visible = BOOPS;
     if (!BOOPS) {
       this.bait.copy(BAIT[2]);
       this.twitch = 0;
     }
+    if (!this.friend) return;
+    this.friend.root.visible = BOOPS;
     this.friend.root.position.set(FRIEND.x, 0, FRIEND.z);
     this.friend.root.rotation.z = 0;
     this.friend.snap(-Math.PI / 4);
@@ -90,7 +93,7 @@ export class Kitten {
         this.peek = next.kind === 'boop' ? 2.4 : 3.4;
       } else this.settle(next);
     }
-    if (this.launched >= 0) {
+    if (this.launched >= 0 && this.friend) {
       this.launched += dt;
       const k = this.launched / 2.1;
       this.friend.root.position.set(FRIEND.x + k * 26, Math.sin(Math.min(1, k * 0.62) * Math.PI * 0.85) ** 0.75 * 4.6, FRIEND.z - k * 4);
@@ -108,7 +111,9 @@ export class Kitten {
     if (a.kind === 'pop') this.seam.open(false);
     if (a.kind === 'boop') {
       this.launched = -1;
-      this.friend.root.visible = false;
+      if (this.friend) this.friend.root.visible = false;
+      // Unless the shell is on its way there by itself already.
+      else if (this.playing === null || this.playing.t < BOOP.hit) this.game.basket?.settle();
       this.bait.copy(BAIT[2]);
       this.twitch = 0;
     }
@@ -163,7 +168,8 @@ export class Kitten {
       if (hit(BOOP.wind + 0.12)) audio.fx('whoosh');
       if (hit(BOOP.hit)) {
         this.launched = 0;
-        this.friend.pose = 'fly';
+        if (this.friend) this.friend.pose = 'fly';
+        else this.game.basket?.swat();
         audio.fx('boing');
         fx.burst('puff', new THREE.Vector3(FRIEND.x, 0.5, FRIEND.z), 10, 3.4);
         fx.burst('spark', new THREE.Vector3(FRIEND.x, 0.8, FRIEND.z), 8, 4);
@@ -224,7 +230,7 @@ export class Kitten {
   }
 
   animate(dt: number) {
-    this.friend.update(dt);
+    this.friend?.update(dt);
     this.paw.root.visible = !!this.playing;
     if (this.playing) this.paw.pose(this.now);
     this.cord.pose(this.bait, this.game.time, this.twitch);
@@ -517,7 +523,8 @@ export function looseThread(root: THREE.Object3D) {
   const cuts = [...(LEVEL.pocket ? [[LEVEL.pocket.x0 - 1.4, LEVEL.pocket.x1]] : []), ...LEVEL.spools.map((t) => [t.x, t.x + 2]), ...LEVEL.stairs.map(([x]) => [x, x + 1]), ...(LEVEL.food ?? []).filter((f) => !f.y && (f.z0 ?? -9) < -1 && (f.z1 ?? 9) > -2).map((f) => [f.x0, f.x1])].sort((a, b) => a[0] - b[0]);
   const runs: [number, number][] = [];
   let from = THREAD;
-  for (const [a, b] of [...cuts, [LEVEL.zip.x1, 0]]) {
+  const end = LEVEL.zip?.x1 ?? LEVEL.thread ?? 0;
+  for (const [a, b] of [...cuts.filter(([x]) => x < end), [end, 0]]) {
     if (a - from > 1) runs.push([from, a + 0.1]);
     from = Math.max(from, b - 0.1);
   }
@@ -544,4 +551,4 @@ export function looseThread(root: THREE.Object3D) {
     if (pts.length > 2) root.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 3, 0.062, 7), m));
   }
 }
-const lane = (x: number) => (x > LEVEL.zip.x0 ? -2.75 + Math.sin(x * 1.1) * 0.25 : -1.7 + Math.sin(x * 0.7) * 0.5 + Math.sin(x * 0.31) * 0.35);
+const lane = (x: number) => (x > (LEVEL.zip?.x0 ?? Infinity) ? -2.75 + Math.sin(x * 1.1) * 0.25 : -1.7 + Math.sin(x * 0.7) * 0.5 + Math.sin(x * 0.31) * 0.35);
