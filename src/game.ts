@@ -9,6 +9,7 @@ import { Bubble, type Device, type Picture } from './art/pictures';
 import { LooseButton, type PowerKind } from './entities/items';
 import { Player } from './entities/player';
 import { Biscuit } from './entities/biscuit';
+import { Stack } from './entities/stack';
 import { Purse } from './entities/purse';
 import { Kitten } from './level/kitten';
 import { LEVEL } from './level/current';
@@ -62,6 +63,7 @@ export class Game {
   private acc = 0;
   private camY = 0;
   private look = 1.5;
+  private lift = 0;
   /** Where something is toppling, so that the camera can look, and for how much longer. */
   private topple = 0;
   private toppleH = 0;
@@ -151,15 +153,15 @@ export class Game {
     this.hud.sync(this);
   }
 
-  warp(x: number, z: number) {
+  warp(x: number, z: number, y = 0) {
     this.scripts = [];
     this.zip.release();
     this.setZone(z > 100);
     this.player.mode = 'play';
-    this.player.place(x, 0.01, z);
-    this.player.safe.set(x, 0, z);
+    this.player.place(x, y + 0.01, z);
+    this.player.safe.set(x, y, z);
     this.player.model.snag = null;
-    this.camY = 0;
+    this.camY = y;
     this.snapCamera();
     this.stage.iris = this.stage.irisTarget = 4;
     if (this.mode !== 'play') {
@@ -377,6 +379,8 @@ export class Game {
     this.audio.fx('rescue');
     const to = p.safe.clone();
     if (site) this.mending.standBack(site, to);
+    // Something may have toppled over the safe place since.
+    to.y = this.world.clearAbove(b, to.x, to.z, to.y);
     // The edge it catches on: the first ground on the way back.
     const dir = Math.sign(to.x - from.x) || -1;
     let edge = from.x;
@@ -403,7 +407,7 @@ export class Game {
           if (k > 0.36) p.model.snag = null;
         }
         p.model.snag = null;
-        p.place(to.x, to.y + 0.02, to.z);
+        p.place(to.x, game.world.clearAbove(b, to.x, to.z, to.y) + 0.02, to.z);
         p.facing = site && to.x > site.x1 ? -Math.PI / 2 : Math.PI / 2;
         p.invuln = 1.2;
         p.mode = 'play';
@@ -535,11 +539,18 @@ export class Game {
       const wide = innerWidth / innerHeight > 1.25;
       return new THREE.Vector3(wide ? 9.2 : clamp(p.x, 4, 14), 2, 199.5);
     }
-    return new THREE.Vector3(Math.min(p.x + this.look, LEVEL.end - 6), this.camY + 1.35, p.z * 0.4);
+    return new THREE.Vector3(Math.min(p.x + this.look, LEVEL.end - 6), this.camY + 1.35 + this.lift, p.z * 0.4);
   }
   snapCamera() {
     this.look = 2;
+    this.lift = this.view()[1];
     this.stage.focus.copy(this.camTarget());
+  }
+  /** How far back the camera stands and how high it looks, for the tall things in this stretch of the level. */
+  private view(): [zoom: number, up: number] {
+    const { x } = this.player.body.pos;
+    const v = LEVEL.views?.find(([a, b]) => x > a && x < b);
+    return v ? [v[2], v[3]] : [1, 0];
   }
   private moveCamera(dt: number) {
     const p = this.player;
@@ -550,6 +561,7 @@ export class Game {
       const peek = this.toppleT > 0 ? clamp(this.topple - b.pos.x - 3, 0, 4) : 0;
       this.look = damp(this.look, 1.7 + clamp(b.vel.x * 0.3, -2.2, 2.4) + this.kitten.peek + peek, 1.8, dt);
       // Follow height only when the hero lands or strays, so jumps feel weighty.
+      this.lift = damp(this.lift, this.view()[1], 1.8, dt);
       const y = b.pos.y;
       let want = this.camY;
       if (b.grounded || p.mode === 'zip') want = p.mode === 'zip' ? 0 : y;
@@ -562,7 +574,7 @@ export class Game {
       f.y = damp(f.y, t.y, 9, dt);
       f.z = damp(f.z, t.z, 5, dt);
     }
-    this.stage.zoom = damp(this.stage.zoom, this.inPocket ? 1.12 : this.mode === 'title' ? 0.92 : this.toppleT > 0 ? 1 + clamp((this.toppleH - 3) * 0.12, 0, 0.26) : 1, this.toppleT > -2 ? 2.2 : 5, dt);
+    this.stage.zoom = damp(this.stage.zoom, this.inPocket ? 1.12 : this.mode === 'title' ? 0.92 : Math.max(this.view()[0], this.toppleT > 0 ? 1 + clamp((this.toppleH - 3) * 0.12, 0, 0.5) : 1), this.inPocket ? 5 : 2.2, dt);
     const c = p.body.pos.clone();
     c.y += 0.6;
     this.stage.toScreen(c, this.stage.irisCentre);
@@ -621,6 +633,7 @@ export class Game {
         const it = this.inReach();
         if (it instanceof Purse) this.tell('punch', 0.05);
         if (it instanceof Biscuit) this.tell('topple', 0.05);
+        if (it instanceof Stack) this.tell('stack', 0.05);
       }
       this.bubble.sprite.position.set(b.pos.x, b.pos.y + (this.player.big ? 2.05 : 1.6), b.pos.z);
       this.bubble.update(dt, this.bubbleT > 0, this.time);

@@ -36,7 +36,9 @@ export class Mending {
   sites: Site[];
   constructor(private game: Game) {
     const high = new Map(LEVEL.stairs);
-    this.sites = LEVEL.pits.map((p) => ({ ...p, lip: high.get(p.x0 - 1) ?? 0, falls: 0, kit: null, bridge: null }));
+    // Up on the food, if the gap is at the end of some.
+    const food = (x: number) => LEVEL.food?.find((f) => f.x1 === x && !f.z0 && !f.z1)?.top;
+    this.sites = LEVEL.pits.map((p) => ({ ...p, lip: high.get(p.x0 - 1) ?? food(p.x0) ?? 0, falls: 0, kit: null, bridge: null }));
   }
 
   /** Puts every gap back to how the level starts. */
@@ -69,7 +71,9 @@ export class Mending {
     if (site.kit || site.bridge) return;
     // Between the hero and the gap, so going the same way again leads straight to it.
     const x = side < 0 ? site.x0 - 0.55 : site.x1 + 0.55;
-    site.kit = new Kit(this.game, x, site.lip, clamp(heroZ, -2.55, 2.85));
+    const z = clamp(heroZ, -2.55, 2.85);
+    // The far side can be higher.
+    site.kit = new Kit(this.game, x, this.game.world.floorBelow(x, z, 0.3, site.lip + 2), z);
   }
   /** Playtest shortcut. */
   offerAll() {

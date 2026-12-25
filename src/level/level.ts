@@ -8,10 +8,12 @@ import { pictureSign, type Device } from '../art/pictures';
 import { Mope, Yarnail } from '../entities/enemies';
 import { GoldButton, HalfwayFlag, Plant } from '../entities/items';
 import { biscuitRow } from '../entities/biscuit';
+import { Stack } from '../entities/stack';
 import { Purse } from '../entities/purse';
 import { RibbonRoll } from '../entities/ribbon';
 import type { Enemy } from '../entities/entity';
 import { HALF, LEVEL, POCKET_Z, UNDERCUT, type SpoolDef } from './current';
+import { buildFood } from './food';
 import { buildPits } from './pits';
 import { looseThread } from './kitten';
 import { buildPocket, buildScenery } from './scenery';
@@ -46,6 +48,7 @@ export class Level {
     this.buildStairs();
     this.buildSpools();
     this.buildProps();
+    buildFood(this.outdoors, world);
     buildScenery(this.outdoors);
     looseThread(this.outdoors);
     buildPits(this.outdoors);
@@ -294,13 +297,14 @@ export class Level {
     for (const d of LEVEL.plants) game.spawn(new Plant(d));
     if (LEVEL.ribbon) game.spawn(new RibbonRoll(game));
     for (const r of LEVEL.biscuits ?? []) for (const b of biscuitRow(r, game)) game.spawn(b);
+    for (const d of LEVEL.stacks ?? []) game.spawn(new Stack(d, game));
     this.coins.forEach((c) => (c.got = false));
     LEVEL.enemies.forEach((e, i) => {
       const o: Enemy = e.kind === 'mope' ? new Mope(e.x, e.y ?? 0, e.z, i) : new Yarnail(e.x, e.y ?? 0, e.z);
       game.spawn(o);
     });
     LEVEL.golds.forEach(([x, y, z], i) => {
-      if (i !== LEVEL.ribbon?.gold && !LEVEL.biscuits?.some((r) => r.gold === i)) game.spawn(new GoldButton(i, x, y, z, golds[i]));
+      if (i !== LEVEL.ribbon?.gold) game.spawn(new GoldButton(i, x, y, z, golds[i]));
     });
     if (LEVEL.halfway) game.spawn(new HalfwayFlag(LEVEL.halfway.x, LEVEL.halfway.z));
   }

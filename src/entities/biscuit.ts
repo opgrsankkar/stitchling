@@ -4,24 +4,21 @@ import { makeBody, type Solid } from '../core/physics';
 import { clamp } from '../core/math';
 import { cutout, mesh, softBox, starShape, Stitcher } from '../art/geo';
 import { fabric } from '../art/materials';
-import { HALF, LEVEL, type BiscuitDef, type RowDef } from '../level/current';
-import { Entity } from './entity';
-import { GoldButton, LooseButton } from './items';
+import { HALF, type BiscuitDef, type RowDef } from '../level/current';
+import { LooseButton } from './items';
+import { Toppler } from './toppler';
 
 const RIGHT = Math.PI / 2;
 /** How hard they fall. Tall ones take longer. */
 const PULL = 62;
-/** Seconds of leaning on one before it goes. */
-const LEAN = 0.18;
 /** Radians short of lying still at which one can be stood on. */
 const DOWN = 0.22;
 /** Width of the thin steps that a fallen biscuit is made of, and how high the hero can walk up. */
 const SLICE = 0.25;
-const STEP = 0.3;
-const CRUMBS = ['#d99a55', '#e2aa62', '#c4813f', '#fff0cf'];
+export const CRUMBS = ['#d99a55', '#e2aa62', '#c4813f', '#fff0cf'];
 
 /** Big ones are a little thicker, but never too thick to walk on to. */
-const thick = (h: number) => 0.3 + 0.055 * h;
+const thick = (h: number) => Math.min(0.6, 0.3 + 0.055 * h);
 
 /** A custard cream standing on end. Origin at the foot of its right face. */
 function model(h: number, d: number, t: number, i: number) {
@@ -48,16 +45,15 @@ function model(h: number, d: number, t: number, i: number) {
 /**
  * A giant biscuit standing on end. Punch it, lean on it or land on it, and over it goes,
  * taking the rest of its row with it. Fallen ones stay down for good, and can be walked on.
- * A row only ever falls one way, so it always does its job. A biscuit on its own falls
- * whichever way it is pushed.
+ * A row only ever falls one way, so it always does its job, and so does one that makes a
+ * ramp. Any other biscuit on its own falls whichever way it is pushed.
  */
-export class Biscuit extends Entity {
+export class Biscuit extends Toppler {
   body;
-  tipped = false;
-  /** Lying still. */
-  down = false;
   readonly h: number;
   readonly t: number;
+  /** What it stands on. */
+  readonly y: number;
   /** Foot of its right face, and the edges of its width. */
   readonly x: number;
   readonly z0: number;
@@ -68,31 +64,29 @@ export class Biscuit extends Entity {
   private dir = 1;
   private speed = 0;
   private struck = false;
-  private lean = 0;
-  private wob = 0;
-  private wobV = 0;
   private solid: Solid | null;
-  private slices: { s: Solid; u: number }[] = [];
+  private slices: Solid[] = [];
+  /** As far as it can fall: flat, or against the edge it is meant for. */
+  private most = RIGHT;
   private figure: THREE.Group;
 
-  constructor(private def: BiscuitDef, private row: Biscuit[], private i: number, private gold: number | undefined, seed: number, game: Game) {
+  constructor(def: BiscuitDef, private row: Biscuit[], private i: number, private onto: [number, number] | undefined, seed: number, game: Game) {
     super();
     this.h = def.h;
     this.t = thick(def.h);
     this.x = def.x;
+    this.y = def.y ?? 0;
+    if (onto) this.most = Math.atan2(onto[0] - this.x, onto[1] - this.y);
     this.z1 = def.z ?? HALF - 0.02;
     this.z0 = this.z1 - def.d;
-    this.body = makeBody(this.x - this.t / 2, 0, (this.z0 + this.z1) / 2, 0.3, def.h);
+    this.body = makeBody(this.x - this.t / 2, this.y, (this.z0 + this.z1) / 2, 0.3, def.h);
     this.reach = 0.05;
-    this.solid = game.world.box(this.x - this.t, this.x, 0, this.h, this.z0, this.z1, 'prop', this);
+    this.solid = game.world.box(this.x - this.t, this.x, this.y, this.y + this.h, this.z0, this.z1, 'prop', this);
     this.figure = model(this.h, def.d, this.t, seed);
     this.root.add(this.figure);
-    this.root.position.set(this.x, 0, this.body.pos.z);
+    this.root.position.set(this.x, this.y, this.body.pos.z);
   }
 
-  get spent() {
-    return this.tipped;
-  }
   private get next(): Biscuit | undefined {
     return this.row[this.i + 1];
   }
@@ -111,9 +105,10 @@ export class Biscuit extends Entity {
     this.shove(game, 1, 1.2);
     return true;
   }
-  private shove(game: Game, dir: number, speed: number) {
+  protected shove(game: Game, dir: number, speed: number) {
     if (this.tipped) return;
-    // Pushed against the way its row falls, it only rocks.
+    // A ramp goes the right way however it is pushed. A row pushed from the wrong end only rocks.
+    if (this.onto) dir = 1;
     if (dir < 0 && this.row.length > 1) {
       this.wobV -= 5;
       return game.audio.fx('boing');
@@ -137,7 +132,7 @@ export class Biscuit extends Entity {
 
   /** How far it can fall before it meets another one in its row, wherever that has got to. */
   private limit(settled = false) {
-    let most = RIGHT;
+    let most = this.most;
     for (const o of this.row.slice(this.i + 1)) {
       const a = settled ? o.rest : o.angle;
       const [s, c] = [Math.sin(a), Math.cos(a)];
@@ -183,54 +178,53 @@ export class Biscuit extends Entity {
     if (this.slices.length) this.carry(game);
   }
 
-  /** Still upright: gives way to a push, or to somebody standing on top. */
   private wait(dt: number, game: Game) {
-    const b = game.player.body;
-    if (game.player.mode !== 'play') return;
-    if (b.ground === this.solid) return this.shove(game, 1, 1.2);
-    const level = b.pos.y < this.h && b.pos.z > this.z0 - b.half && b.pos.z < this.z1 + b.half;
-    const face = b.wallX > 0 ? this.x - this.t - b.half : this.x + b.half;
-    const pushed = level && b.wallX && Math.abs(b.pos.x - face) < 0.06 && (b.wallX > 0 || this.row.length === 1);
-    this.lean = pushed ? this.lean + dt : Math.max(0, this.lean - dt * 2);
-    if (this.lean > LEAN) this.shove(game, b.wallX, 0.9);
+    this.push(dt, game, this.solid!, this.row.length === 1);
   }
 
-  /** Swaps the standing biscuit for one that can be walked over. */
+  /** Swaps the standing biscuit for one that can be walked over: a flight of thin steps under its upper face. */
   private lie(game: Game) {
     game.world.remove(this.solid!);
     this.solid = null;
-    const from = this.dir > 0 ? this.x : this.x - this.t - this.h;
-    const n = Math.ceil(this.h / SLICE);
+    const [s, c] = [Math.sin(this.rest), Math.cos(this.rest)];
+    // The upper face starts behind the foot, and the tip is out in front of it.
+    const a = -this.t * c;
+    const b = this.h * s;
+    const n = Math.ceil((b - a) / SLICE);
+    const w = (b - a) / n;
     // A half-height step at each end makes it easy to walk on to.
     for (let k = -1; k <= n; k++) {
-      const x = from + (k * this.h) / n;
-      this.slices.push({ s: game.world.box(x, x + this.h / n, 0, 0.01, this.z0, this.z1, 'prop', this), u: (k + 0.5) / n });
+      const [p, q] = [a + k * w, a + (k + 1) * w].map((o) => this.hinge + this.dir * o);
+      this.slices.push(game.world.box(Math.min(p, q), Math.max(p, q), this.y, this.y + 0.01, this.z0, this.z1, 'prop', this));
     }
     this.carry(game);
   }
   /** Keeps the floor under the picture, and lifts anybody who was in the way up on top of it. */
   private carry(game: Game) {
     const [s, c] = [Math.sin(this.angle), Math.cos(this.angle)];
-    const p = game.player;
-    const b = p.body;
-    let top = -Infinity;
-    for (const { s: o, u } of this.slices) {
-      const along = this.dir > 0 ? u : 1 - u;
-      const y = this.t * s + clamp(along, 0, 1) * this.h * c;
-      const end = along < 0 || along > 1;
-      o.y1 = end ? Math.min(y, this.t * s) / 2 : y;
-      o.y0 = Math.max(-0.1, o.y1 - this.t - 0.1);
-      if (Math.abs(b.pos.x - (o.x0 + o.x1) / 2) < b.half + (o.x1 - o.x0) / 2 && b.pos.z > o.z0 - b.half && b.pos.z < o.z1 + b.half && b.pos.y < o.y1 - 0.002 && b.pos.y + b.height > o.y0) top = Math.max(top, o.y1);
+    const last = this.slices.length - 1;
+    this.slices.forEach((o, k) => {
+      // Height of the upper face over the middle of the step, and how much biscuit is under it.
+      const x = clamp(this.dir * ((o.x0 + o.x1) / 2 - this.hinge), -this.t * c, this.h * s - this.t * c);
+      o.y1 = this.y + (x * c) / s + this.t / s;
+      if (k === last) o.y1 = this.y + this.h * c + (this.t * s) / 2;
+      o.y0 = Math.max(this.y - 0.1, o.y1 - this.t / s - 0.1);
+    });
+    this.slices[0].y1 = (this.y + this.slices[1].y1) / 2;
+    // Up on to one step can mean into the next, higher one, so look again until clear.
+    const b = game.player.body;
+    const under = this.slices.filter((o) => Math.abs(b.pos.x - (o.x0 + o.x1) / 2) < b.half + (o.x1 - o.x0) / 2 && b.pos.z > o.z0 - b.half && b.pos.z < o.z1 + b.half);
+    let y = b.pos.y;
+    for (let hit = true; hit; ) {
+      hit = false;
+      for (const o of under) if (y < o.y1 && y + b.height > o.y0) { y = o.y1; hit = true; }
     }
-    if (top < 0 || p.mode !== 'play') return;
-    const up = top - b.pos.y;
-    b.pos.y = top + 0.001;
-    if (up > STEP) b.vel.y = Math.max(b.vel.y, 6.5);
+    if (y > b.pos.y) this.lift(game, y);
   }
 
   /** Meets the next one along. */
   private knock(game: Game) {
-    const at = new THREE.Vector3(this.x + Math.sin(this.angle) * this.h, Math.cos(this.angle) * this.h, this.body.pos.z);
+    const at = new THREE.Vector3(this.x + Math.sin(this.angle) * this.h, this.y + Math.cos(this.angle) * this.h, this.body.pos.z);
     game.audio.fx('clack', this.i);
     game.fx.burst('scrap', at, 4, 2.6, CRUMBS);
     this.pay(game);
@@ -240,28 +234,27 @@ export class Biscuit extends Entity {
     this.struck = true;
     const big = clamp((this.h - 0.8) / 4, 0, 1);
     const last = !this.next || this.next.down;
-    const tip = this.hinge + this.dir * this.h;
+    const tip = this.hinge + this.dir * this.h * Math.sin(this.rest);
+    const high = this.h * Math.cos(this.rest);
     game.audio.fx(last ? 'thud' : 'land', last ? big : 0.6);
     if (!last) return;
     const w = this.z1 - this.z0;
     for (let k = 0; k < 2 + this.h; k++) {
-      const at = new THREE.Vector3(k % 2 ? tip : this.hinge + this.dir * Math.random() * this.h, 0.1, this.z0 + Math.random() * w);
+      const f = k % 2 ? 1 : Math.random();
+      const at = new THREE.Vector3(this.hinge + (tip - this.hinge) * f, this.y + 0.1 + high * f, this.z0 + Math.random() * w);
       game.fx.burst('puff', at, 3, 2 + big * 2.5);
       game.fx.burst('scrap', at, 3, 3 + big * 4, CRUMBS);
     }
     game.stage.shake(0.1 + big * 0.5);
     if (!this.next) this.pay(game);
-    if (this.row.length < 2) return;
-    // The end of a row is worth a cheer.
+    if (this.row.length < 2 && !this.onto) return;
+    // Something to climb or cross is worth a cheer.
     game.audio.fx('check');
-    game.fx.confetti(new THREE.Vector3(tip, 1, this.body.pos.z));
-    if (this.gold === undefined || game.golds[this.gold]) return;
-    const [x, y, z] = LEVEL.golds[this.gold];
-    game.spawn(new GoldButton(this.gold, x, y, z, false));
+    game.fx.confetti(new THREE.Vector3(tip, this.y + high + 1, this.body.pos.z));
   }
   /** A button hops out, once. */
   private pay(game: Game) {
-    const at = new THREE.Vector3(this.x - this.t, 0.8, clamp(game.player.body.pos.z, this.z0 + 0.3, this.z1 - 0.3));
+    const at = new THREE.Vector3(this.x - this.t, this.y + 0.8, clamp(game.player.body.pos.z, this.z0 + 0.3, this.z1 - 0.3));
     const n = this.row.length > 1 ? 1 : 2;
     for (let k = 0; k < n; k++) game.spawn(new LooseButton(at, Math.PI * (0.8 + k * 0.5), 0, true));
   }
@@ -271,16 +264,12 @@ export class Biscuit extends Entity {
       this.root.rotation.z = -this.dir * this.angle;
       return;
     }
-    this.wobV += (-this.wob * 150 - this.wobV * 6) * dt;
-    this.wob += this.wobV * dt;
+    this.sway(dt);
     let a = this.angle * this.dir;
     if (!this.tipped) {
       // The first one standing rocks now and then when somebody is near: "go on, push me".
-      const p = game.player.body.pos;
       const first = this.i === 0 || this.row[this.i - 1].tipped;
-      const beat = (game.time + this.def.x * 0.3) % 2.2;
-      const tease = first && Math.abs(p.x - this.x) < 6 && beat < 0.7 ? Math.sin((beat / 0.7) * Math.PI * 2) * 0.045 * (1 - beat / 0.7) : 0;
-      a = tease / Math.sqrt(this.h) + (this.lean / LEAN) * 0.05 + this.wob * 0.05;
+      a = this.rock(game, first) / Math.sqrt(this.h);
     }
     // Rocks on whichever foot is taking the weight.
     if (!this.tipped) {
@@ -293,14 +282,14 @@ export class Biscuit extends Entity {
 
   dispose(game: Game) {
     if (this.solid) game.world.remove(this.solid);
-    for (const { s } of this.slices) game.world.remove(s);
+    for (const o of this.slices) game.world.remove(o);
   }
 }
 
 /** One row of biscuits, set up so that each topples the next. */
-export function biscuitRow({ row, gold }: RowDef, game: Game) {
+export function biscuitRow({ row, onto }: RowDef, game: Game) {
   const all: Biscuit[] = [];
-  row.forEach((d, i) => all.push(new Biscuit(d, all, i, i === row.length - 1 ? gold : undefined, i, game)));
+  row.forEach((d, i) => all.push(new Biscuit(d, all, i, onto, i, game)));
   for (const b of [...all].reverse()) b.settle();
   return all;
 }

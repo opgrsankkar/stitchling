@@ -514,7 +514,7 @@ class Seam {
  */
 export function looseThread(root: THREE.Object3D) {
   const rng = new Rng(77);
-  const cuts = [...(LEVEL.pocket ? [[LEVEL.pocket.x0 - 1.4, LEVEL.pocket.x1]] : []), ...LEVEL.spools.map((t) => [t.x, t.x + 2]), ...LEVEL.stairs.map(([x]) => [x, x + 1])].sort((a, b) => a[0] - b[0]);
+  const cuts = [...(LEVEL.pocket ? [[LEVEL.pocket.x0 - 1.4, LEVEL.pocket.x1]] : []), ...LEVEL.spools.map((t) => [t.x, t.x + 2]), ...LEVEL.stairs.map(([x]) => [x, x + 1]), ...(LEVEL.food ?? []).filter((f) => !f.y && (f.z0 ?? -9) < -1 && (f.z1 ?? 9) > -2).map((f) => [f.x0, f.x1])].sort((a, b) => a[0] - b[0]);
   const runs: [number, number][] = [];
   let from = THREAD;
   for (const [a, b] of [...cuts, [LEVEL.zip.x1, 0]]) {

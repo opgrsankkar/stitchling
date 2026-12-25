@@ -157,6 +157,19 @@ export class World {
     }
   }
 
+  /** The first height from `y` up where a body has room, standing on top of whatever was in the way. */
+  clearAbove(b: Body, x: number, z: number, y: number) {
+    const h = b.half - EPS;
+    for (let top: number | null = y; top !== null; ) {
+      y = top;
+      top = null;
+      this.query(x - h, x + h, y + EPS, y + b.height, z - h, z + h, (s) => {
+        if (s.tag !== 'wall') top = Math.max(top ?? s.y1, s.y1);
+      });
+    }
+    return y;
+  }
+
   /** Highest surface at or below `y` for a footprint; -Infinity over a pit. */
   floorBelow(x: number, z: number, half: number, y: number) {
     let top = -Infinity;

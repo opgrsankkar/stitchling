@@ -19,10 +19,16 @@ export const HALF = 3.5;
 export const UNDERCUT = 0.45;
 /** The Pocket (bonus room) is built well away from the main path. */
 export const POCKET_Z = 200;
-/** One biscuit standing on end: its front foot, height and width. Its near edge is `z`, by default the near edge of the path. */
-export interface BiscuitDef { x: number; h: number; d: number; z?: number }
-/** Biscuits that topple one another, from the first to the last. `gold`: the star button that appears where the last one lands. */
-export interface RowDef { row: BiscuitDef[]; gold?: number }
+/** One biscuit standing on end: its front foot, height and width. Its near edge is `z`, by default the near edge of the path. `y` is what it stands on. */
+export interface BiscuitDef { x: number; h: number; d: number; z?: number; y?: number }
+/** Biscuits that topple one another, from the first to the last. `onto`: the edge [x, y] that a single one falls against, to make a ramp. */
+export interface RowDef { row: BiscuitDef[]; onto?: [number, number] }
+/** A tower of fat cookies. Pushed over, it lands as stairs of `n` steps going up from `x`. `z` is its near edge, `y` what it stands on. */
+export interface StackDef { x: number; n: number; y?: number; z?: number; d?: number }
+/** Width and height of one cookie, and so of one step. */
+export const COOKIE = { w: 1.6, h: 1 };
+/** Something from the picnic to climb on: always solid, from `y` (the ground) up to `top`. Round ones fill the box they are given. */
+export interface FoodDef { kind: 'cake' | 'sandwich' | 'tray' | 'tin' | 'jar' | 'mug' | 'honey'; x0: number; x1: number; top: number; z0?: number; z1?: number; y?: number; color?: string }
 
 export interface LevelData {
   name: string;
@@ -39,6 +45,8 @@ export interface LevelData {
   purses: PurseDef[];
   plants: PlantDef[];
   biscuits?: RowDef[];
+  stacks?: StackDef[];
+  food?: FoodDef[];
   ribbon?: { x0: number; x1: number; z0: number; z1: number; gold: number };
   pocket?: { x0: number; x1: number; z0: number; z1: number; h: number };
   /** Toy-block stairs: [column, height]. */
@@ -56,8 +64,10 @@ export interface LevelData {
   kitten: { kind: 'boop' | 'pop' | 'pat'; from: number; x: number; y: number; z: number }[];
   tails: { x: number; z: number }[];
   goodbye: { x: number; z: number };
-  /** Playtest warps, one per beat: name, x, z. */
-  warps: [string, number, number][];
+  /** Playtest warps, one per beat: name, x, z, and the height if it is up on something. */
+  warps: [string, number, number, number?][];
+  /** Stretches where the camera stands further back, to show something tall: from, to, how much further, and how much higher it looks. */
+  views?: [number, number, number, number][];
   /** Meadow behind each run of ground: from, to, colour, and the colours of its trees. */
   meadows: [number, number, string, string[]][];
   /** Where bunting hangs along the back of the path. */

@@ -24,9 +24,9 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'quality', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
-  'biscuits', '2walk', '2run', '2right45', '2right27', '2stick', '2child1', '2child2', '2child3'];
+  'biscuits', 'climb', '2walk', '2run', '2right45', '2right27', '2child1', '2child2', '2child3', '2child4', '2child5'];
 /** Parts that play level 2. */
-const second = (part) => part === 'biscuits' || part.startsWith('2');
+const second = (part) => part === 'biscuits' || part === 'climb' || part.startsWith('2');
 const picked = process.argv.slice(2).filter((a) => ALL.includes(a));
 const PARTS = picked.length ? picked : ALL;
 
@@ -150,12 +150,17 @@ async function suite(part) {
   const stick = (x, y, ...a) => { g.input.script.x = x; g.input.script.y = y; held.clear(); a.forEach((k) => held.add(k)); };
   /** Pushes the stick so that the hero heads along the path (x) and away from the camera (y). */
   const keys = (x, y, ...a) => { const c = Math.cos(g.stage.yaw), s = Math.sin(g.stage.yaw); stick(c * x - s * y, s * x + c * y, ...a); };
+  /** The furthest the hero ever moved in one step while under control. More than a stride is a glitch. */
+  const leapt = { far: 0, at: '' };
   /** Runs the simulation synchronously until `until` is true or time is up. */
   const run = (sec, until, each) => {
     for (let t = 0; t < sec; t += STEP) {
       each?.(t);
       g.input.poll();
+      const [px, pz, free] = [pos.x, pos.z, p.mode === 'play'];
       g.step(STEP);
+      const far = Math.hypot(pos.x - px, pos.z - pz);
+      if (free && p.mode === 'play' && far > leapt.far) { leapt.far = far; leapt.at = `${px.toFixed(1)} to ${pos.x.toFixed(1)}, z ${pos.z.toFixed(1)}`; }
       if (until?.()) return true;
     }
     return !until;
@@ -690,78 +695,181 @@ async function suite(part) {
     tap(9); tap(0); check('pad: A picks Resume', g.mode === 'play');
   }
 
+  // --- level 2
+  const all = () => g.entities.filter((e) => e.tipped !== undefined);
+  const at = (x, y = 0) => all().find((e) => Math.abs(e.x - x) < 0.01 && Math.abs(e.y - y) < 0.01);
+  /** Everything that falls together with the one at x. */
+  const set = (x, y) => at(x, y).row ?? [at(x, y)];
+  const still = (x, y) => set(x, y).every((e) => e.down);
+  const place = (x, z, y = 0) => { pos.set(x, y + 0.01, z); p.body.vel.set(0, 0, 0); };
+  const up = (x, z, y = 0) => { fresh(5); clear(); g.warp(x, z, y); run(0.1); g.oops.length = 0; };
+  /** Topples whatever stands at x and waits until it lies still. */
+  const topple = (x, y) => { at(x, y).punch(g, 1); return run(6, () => still(x, y)); };
+  /** Walks and jumps to a spot, as a child would: jump when it is higher up. */
+  const hop = (tx, tz, ty, sec = 4) => run(sec, () => Math.hypot(tx - pos.x, tz - pos.z) < 0.4 && p.body.grounded && Math.abs(pos.y - ty) < 0.7, () => {
+    const dx = tx - pos.x, dz = tz - pos.z, l = Math.hypot(dx, dz) || 1, k = Math.min(1, l * 1.6);
+    keys((dx / l) * k, (-dz / l) * k, ...((ty > pos.y + 0.4 && l < 2.4) || p.body.vel.y > 0 ? ['jump'] : []));
+    if (p.body.grounded && Math.random() < 0.1) held.delete('jump');
+  });
+  const [CAKE, TIN, JAR] = [5, 5.2, 6.2];
+
   if (part === 'biscuits') {
-    const all = () => g.entities.filter((e) => e.tipped !== undefined);
-    const at = (x) => all().find((e) => Math.abs(e.x - x) < 0.01);
-    const row = (x) => at(x).row;
-    const still = (x) => row(x).every((e) => e.down);
-    const big = 41, n = row(big).length;
     const solids = (fresh(5), g.world.solids.size);
     const walls = JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort());
     check('level 2 loads, with a mouse waiting', document.querySelector('#btn-play').textContent.includes('Picnic') && document.querySelectorAll('#levels button').length === 2 && document.querySelector('#levels [aria-current]').textContent === '2');
     sweep();
+    const hang = [...g.world.solids].filter((s) => s.tag !== 'wall' && s.y0 > 0.01 && g.world.floorBelow((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, 0.1, s.y0 + 0.02) < s.y0 - 0.1);
+    check('nothing solid floats in the air', !hang.length, hang.length);
 
     // --- one on its own
     for (const [from, x, to] of [['the left', 15.5 - 1.3, 1], ['the right', 15.5 + 0.8, -1]]) {
-      fresh(x, -0.6); p.facing = to * Math.PI / 2; punch(); check(`punched from ${from}, a biscuit falls away from the hero`, run(2, () => still(15.5)) && at(15.5).dir === to);
+      fresh(x, -0.4); p.facing = to * Math.PI / 2; punch(); check(`punched from ${from}, a biscuit falls away from the hero`, run(2, () => still(15.5)) && at(15.5).dir === to);
     }
     run(3); const paid = g.buttons; check('and pays out two buttons', paid === 2, paid);
     punch(); punch(); run(3); check('once', g.buttons === 2 && at(15.5).down, g.buttons);
     fresh(15.2, -2.6); p.facing = 0; punch(); check('punched from behind the path it falls too', at(15.5).tipped);
-    fresh(17.5, -0.6); keys(-1, 0); check('leaning on it is enough, from either side', run(2, () => at(15.5).tipped) && at(15.5).dir === -1); keys(0, 0);
+    fresh(17.5, -0.4); keys(-1, 0); check('leaning on it is enough, from either side', run(2, () => at(15.5).tipped) && at(15.5).dir === -1); keys(0, 0);
     fresh(13); pos.set(15.2, 4, -0.4); check('so is landing on it', run(2, () => at(15.5).tipped)); run(1.5); check('and the hero ends up standing', p.body.grounded && p.mode === 'play' && pos.y < 1);
-    fresh(8.6, 3); for (let i = 0; i < 20; i++) g.frame(1 / 60); check('a picture shows which button to press', g.bubble.sprite.visible && g.bubble.pic === 'topple', g.bubble.pic);
+    for (const [x, z, y, pic] of [[8.6, 3, 0, 'topple'], [64.3, 2, 0, 'stack']]) { fresh(x, z); for (let i = 0; i < 20; i++) g.frame(1 / 60); check(`beside ${pic === 'stack' ? 'the cookies' : 'a biscuit'}, a picture shows which button to press`, g.bubble.sprite.visible && g.bubble.pic === pic, g.bubble.pic); }
 
-    // --- the big row
-    fresh(39.9, 2.6); let t = 0; const order = []; punch(0.05);
-    run(6, () => still(big), () => { t += STEP; row(big).forEach((e, i) => { if (e.tipped && !order.includes(i)) order.push(i); }); });
-    check('one punch topples the whole row, in order', still(big) && order.join() === [...Array(n).keys()].join(), `${t.toFixed(1)}s`);
-    check('quickly enough to watch, slowly enough to enjoy', t > 1.2 && t < 3.5, `${t.toFixed(1)}s`);
-    check('and the last lies across the rip', g.world.floorBelow(52, 2, 0.1, 3) > 0.3 && g.world.floorBelow(54.3, 2, 0.1, 3) > 0.3);
-    check('a star button appears at the end', g.entities.some((e) => e.index === 0));
-    run(1); keys(1, 0); run(5, () => pos.x > 58); check('the row is safe ground', pos.x > 58 && !g.oops.length && g.golds[0], `x ${pos.x.toFixed(1)}, ${g.oops.length} falls, star ${g.golds[0]}`);
-    keys(-1, 0); run(1); check('it stays down', still(big)); keys(0, 0);
-
-    for (const [name, ...btn] of [['walking'], ['running', 'run']]) {
-      fresh(36, 3); g.oops.length = 0; let low = 9, stood = 0;
-      stick(1, 0, ...btn); const ok = run(12, () => pos.x > 57.5, () => { if (pos.x > 50 && pos.x < 54) low = Math.min(low, pos.y); stood = Math.max(stood, p.body.vel.x < 0.5 ? stood + STEP : 0); }); stick(0, 0);
-      check(`just holding right topples it and crosses, ${name}`, ok && !g.oops.length && low > 0.4, `lowest ${low.toFixed(2)}, x ${pos.x.toFixed(1)}`);
+    // --- the three rows
+    for (const [name, x, y, far] of [['first', 41.3, 0, 51.5], ['cake', 83.8, CAKE, 100.8], ['tin', 139.2, TIN, 156.8]]) {
+      up(x - 1.2, 2.4, y); const n = set(x, y).length, order = []; let t = 0; p.facing = Math.PI / 2; punch(0.05);
+      run(8, () => still(x, y), () => { t += STEP; set(x, y).forEach((e, i) => { if (e.tipped && !order.includes(i)) order.push(i); }); });
+      check(`${name} row: one punch topples all of it, in order`, still(x, y) && order.join() === [...Array(n).keys()].join(), `${n} biscuits in ${t.toFixed(1)}s`);
+      check(`${name} row: quick enough to watch`, t > 0.8 && t < 4, `${t.toFixed(1)}s`);
+      run(1); keys(1, 0); const ok = run(8, () => pos.x > far); keys(0, 0);
+      check(`${name} row: is a bridge that can simply be walked over`, ok && !g.oops.length, `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}, ${g.oops.length} falls`);
+      const back = run(12, () => pos.x < x - 1, (t) => keys(-1, 0, ...(t % 1 < 0.4 ? ['jump'] : []))); keys(0, 0); check(`${name} row: and back over, with a hop`, back && !g.oops.length && still(x, y), `x ${pos.x.toFixed(1)}`);
+      const mid = set(x, y)[1]; up(x - 1.2, 2.4, y); at(mid.x, y).punch(g, 1); run(6, () => set(x, y).at(-1).down);
+      check(`${name} row: starting in the middle still builds the bridge`, set(x, y).at(-1).down && !at(x, y).tipped);
+      at(x, y).punch(g, 1); check(`${name} row: and the rest can be pushed afterwards`, run(6, () => still(x, y)));
+      up(5, 0); at(x, y).punch(g, -1); run(0.5); check(`${name} row: from the wrong side it only rocks`, !at(x, y).tipped);
     }
-    // Pushed in the middle: that end falls now, and the rest still can later.
-    fresh(44.1, -1); pos.set(44.9 - 0.5 - 0.35, 0.01, 1.5); punch(0.05); run(5, () => at(49.4).down);
-    check('starting in the middle still builds the bridge', at(49.4).down && !at(41).tipped);
-    g.warp(39.9, 2.6); punch(0.05); check('and the others can be pushed afterwards', run(5, () => still(big)));
-    fresh(56, 1); g.warp(50.1, 2); pos.set(49.8, 0.01, 2.4); p.facing = -Math.PI / 2; punch(1); check('from the wrong side it only rocks', !at(49.4).tipped && p.mode === 'play');
+
+    // --- cookies
+    for (const [name, x, y, z] of [['ground', 65.2, 0, 2.1], ['cake', 71.2, CAKE, -1.9]]) {
+      for (const [from, dx, dir] of [['the left', -0.9, 1], ['the right', 2.5, -1]]) {
+        up(x + dx, z, y); p.facing = dir * Math.PI / 2; punch(0.05); let t = 0;
+        const ok = run(4, () => still(x, y), () => (t += STEP)); run(0.5);
+        const high = [0, 1, 2].map((c) => g.world.floorBelow(x + (c + 0.5) * 1.6, z, 0.1, y + 4.5) - y);
+        check(`${name} cookies: pushed from ${from}, they land as stairs going up`, ok && high.join() === '1,2,3', `${high} in ${t.toFixed(1)}s`);
+        check(`${name} cookies: and the hero is not stuck in them`, p.mode === 'play' && p.body.grounded && !(() => { let n = 0; g.world.query(pos.x - 0.3, pos.x + 0.3, pos.y + 0.06, pos.y + 1, pos.z - 0.3, pos.z + 0.3, () => { n++; }); return n; })(), `${pos.x.toFixed(1)},${pos.y.toFixed(1)}`);
+      }
+      up(x - 1, z, y); keys(1, 0); check(`${name} cookies: leaning is enough`, run(2, () => at(x, y).tipped)); keys(0, 0);
+      run(6); g.buttons = 0; up(x - 1, z, y); at(x, y).punch(g, 1); run(5); check(`${name} cookies: a button for each that fell`, g.buttons >= 5, g.buttons);
+    }
+
+    // --- ramps
+    for (const [name, x, y, z, tx, ty] of [['mug', 23.8, 0, -6.8, 30, 4.9], ['honey', 164, JAR, -1.9, 170, JAR + 5]]) {
+      for (const dir of [1, -1]) { up(5, 0); at(x, y).punch(g, dir); run(6, () => still(x, y)); check(`${name} ramp: falls against it, pushed from the ${dir > 0 ? 'left' : 'right'}`, still(x, y) && at(x, y).dir === 1 && Math.abs(at(x, y).angle - at(x, y).rest) < 0.02); }
+      g.warp(x - 1.4, z, y); keys(1, 0); const ok = run(6, () => pos.x > tx); keys(0, 0);
+      check(`${name} ramp: can be walked up, without a jump`, ok && pos.y > ty - 0.05, `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+    }
 
     // --- standing in the way of every one of them
     const bad = [];
-    for (const r of [big, 27, 70])
-      row(r).forEach((_, i) => {
-        for (const [dz, ahead] of [[0, 0.45], [0, 1.2], [1, 0.8], [0, 2.4]]) {
-          fresh(5); g.oops.length = 0;
-          const e = at(row(r)[i].x), x = e.x + ahead;
-          if (all().some((o) => x > o.x - o.t - 0.34 && x < o.x + 0.34 && e.z1 > o.z0 && e.z0 < o.z1) || (x > 49.6 && x < 54.4)) continue;
-          pos.set(x, 0.01, Math.min(3.1, (e.z0 + e.z1) / 2 + dz)); const z = pos.z;
-          at(row(r)[0].x).punch(g, 1); run(5, () => still(r)); run(0.6);
-          let inside = 0; g.world.query(pos.x - 0.3, pos.x + 0.3, pos.y + 0.06, pos.y + 1, pos.z - 0.3, pos.z + 0.3, () => { inside++; });
-          if (inside || !p.body.grounded || p.mode !== 'play' || g.oops.length || Math.abs(pos.z - z) > 0.4 || Math.abs(pos.x - x) > 0.8) bad.push(`${x.toFixed(1)}: ${inside} ${p.mode} ${pos.x.toFixed(1)},${pos.y.toFixed(1)}`);
-        }
-      });
-    check('anybody underneath is lifted on top, not hurt or pushed away', !bad.length, bad.slice(0, 4).join(' | '));
-
-    // --- never in the way
-    for (const x of [10, 20, 27, 60, 84]) { fresh(x - 3, 3); stick(1, 0); const ok = run(6, () => pos.x > x + 5); check(`holding right gets past the biscuit at ${x}`, ok, `x ${pos.x.toFixed(1)}`); }
-    fresh(47, -2.6); keys(1, 0, 'run'); run(0.18); keys(1, 0, 'run', 'jump'); run(1.4, () => pos.x > 55); keys(0, 0); run(0.5);
-    check('the rip can be jumped as well', pos.x > 54 && p.mode === 'play' && !at(49.4).tipped, `x ${pos.x.toFixed(1)}`);
-    fresh(47, -2.6); g.oops.length = 0; for (let i = 0; i < 3; i++) { pos.set(52, 0, -2.6); run(4); }
-    check('three falls bring out the knitting kit', !!g.mending.sites[0].kit); g.warp(48.6, -2.6); punch(0.1); run(4);
-    check('which still knits a bridge', !!g.mending.sites[0].bridge); at(41).punch(g, 1); run(5, () => still(big)); keys(1, 0); g.warp(39.5, 2.6); check('that the biscuits can fall on', run(6, () => pos.x > 56) && p.mode === 'play'); keys(0, 0);
-    for (const [x, z, i] of [[68.4, 2.4, 1], [61.9, -6, 2]]) { fresh(x, z); punch(); run(9, () => still(x < 65 ? 63.5 : 70)); check(`the row at ${x} ends in star button ${i + 1}`, g.entities.some((e) => e.index === i)); }
+    const over = all().map((e) => [e.x, e.y]);
+    for (const [x, y] of over) {
+      const lead = set(x, y)[0];
+      for (const ahead of [0.45, 1.2, 2.4, 3.6]) for (const dz of [0, 1]) {
+        up(5, 0);
+        const e = at(x, y), sx = x + (e.cookies ? 1.6 : 0) + ahead, sz = Math.min(3.1, e.body.pos.z + dz);
+        if (g.world.floorBelow(sx, sz, 0.3, y + 0.1) < y - 0.05) continue; // over the rip
+        let taken = false; g.world.query(sx - 0.33, sx + 0.33, y + 0.05, y + 1.1, sz - 0.33, sz + 0.33, () => { taken = true; });
+        if (taken) continue;
+        place(sx, sz, y); at(lead.x, y).punch(g, 1); run(6, () => still(x, y)); run(0.8);
+        let inside = 0; g.world.query(pos.x - 0.3, pos.x + 0.3, pos.y + 0.06, pos.y + 1, pos.z - 0.3, pos.z + 0.3, () => { inside++; });
+        if (inside || !p.body.grounded || p.mode !== 'play' || g.oops.length || Math.abs(pos.z - sz) > 0.5 || Math.abs(pos.x - sx) > 1) bad.push(`${x}+${ahead}: ${inside} ${p.mode} ${pos.x.toFixed(1)},${pos.y.toFixed(1)}`);
+      }
+    }
+    check('anybody underneath is lifted on top, not hurt or stuck', !bad.length, bad.slice(0, 5).join(' | '));
 
     // --- and it can all be put back
-    for (const e of all()) e.punch(g, 1); run(9); check('every biscuit in the level can be down at once', all().every((e) => e.down));
-    g.newGame(); check('a new game stands them all up again', all().every((e) => !e.tipped) && g.world.solids.size === solids && JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort()) === walls, `${g.world.solids.size} of ${solids} solids`);
-    check('nothing from the first level is left over', !g.entities.some((e) => e.out !== undefined || e.left !== undefined) && !g.pocket.near && g.kitten.seam.isOpen);
+    fresh(5); for (const e of all()) e.punch(g, 1); run(9); check('everything in the level can be down at once', all().every((e) => e.down), all().length);
+    g.newGame(); check('a new game stands it all up again', all().every((e) => !e.tipped) && g.world.solids.size === solids && JSON.stringify([...g.world.solids].map((s) => [s.x0, s.y1]).sort()) === walls, `${g.world.solids.size} of ${solids} solids`);
+    check('nothing from the first level is left over', !g.entities.some((e) => e.out !== undefined) && !g.pocket.near && g.kitten.seam.isOpen);
+  }
+
+  if (part === 'climb') {
+    // --- what cannot be done without building
+    /** The furthest a jump over a rip gets, from any lane and any run-up. */
+    const leap = (lip, y, run0, lanes, ...btn) => {
+      let best = -99;
+      for (const z of lanes) for (let off = 0; off < 1.4; off += 0.1) {
+        fresh(5); clear(); for (const e of all()) if (!e.cookies && e.solid && e.x > lip - 8 && e.x < lip + 1) { g.world.remove(e.solid); e.solid = g.world.box(-50, -49, 0, 1, 0, 1, 'prop'); }
+        g.warp(lip - run0, z, y); run(0.1); keys(1, 0, ...btn); run(3, () => pos.x > lip - 0.9 + off); keys(1, 0, ...btn, 'jump'); run(2.4, () => pos.y < y - 0.4 || (p.body.grounded && pos.x > lip + 0.5));
+        if (pos.y >= y - 0.05 && pos.x > lip + 0.5) best = Math.max(best, pos.x);
+      }
+      keys(0, 0); return best;
+    };
+    check('rip 1: a running jump gets over, even without the bridge', leap(46, 0, 6, [-2, 2], 'run') > 51);
+    const near = leap(46, 0, 6, [-2, 2]); check('rip 1: a walking jump does not quite', near < 51, near.toFixed(1));
+    const c = leap(92, CAKE, 6, [-2, 0, 2], 'run'); check('rip 2: cannot be jumped, however hard', c === -99, c);
+    const d = leap(148, TIN, 6, [-2, 0, 2], 'run'); check('rip 3: nor can this one', d === -99, d);
+    check('rip 4: the hop to the jam jar is an easy one, at a walk', leap(159.4, TIN, 2.6, [-2, 0, 2]) > 161);
+    /** The highest anybody gets by jumping at a wall. */
+    const scale = (x0, x1, z, y) => { let top = 0; for (let k = 0; k < 12; k++) { up(x0, z, y); keys(1, 0, 'run'); run(3, () => pos.x > x1 - 3.4 + k * 0.28); keys(1, 0, 'run', 'jump'); run(1.2, () => p.body.grounded && pos.y > y + 0.3 && pos.x > x1, () => { if (p.body.grounded) top = Math.max(top, pos.y - y); }); } keys(0, 0); return top; };
+    check('the cake is too tall to jump on to', scale(60, 70, -1.6, 0) < 1, scale(60, 70, -1.6, 0).toFixed(1));
+
+    // --- the climbs, from the ground up, star by star
+    up(21, -6.8); topple(23.8, 0); keys(1, 0); run(5, () => g.golds[0]); keys(0, 0); check('star 1: up the biscuit ramp to the mug', g.golds[0] && !g.oops.length, `y ${pos.y.toFixed(1)}`);
+    up(63, 2); topple(65.2, 0); const steps = [[66, 1], [67.6, 2], [69.2, 3]].every(([x, y]) => hop(x, 2, y)); check('the cookie stairs lead on to the cake', steps && hop(71.4, 2, CAKE), `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+    topple(71.2, CAKE); hop(70.7, -1.9, CAKE); const tier = [[72, 1], [73.6, 2], [75.2, 3], [77, 5]].every(([x, y]) => hop(x, -1.9, CAKE + y)); hop(78, -1.9, CAKE * 2); keys(0, 0); run(0.3);
+    check('star 2: up the second lot of cookies to the cherry', tier && g.golds[1], `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+    up(123.5, 1.5); check('teacups, sandwich, tin: three hops up', hop(127.6, 1.8, 2) && hop(132.4, 1.8, 3.7) && hop(136, 1.8, TIN), `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+    topple(139.2, TIN); keys(1, 0); run(9, () => pos.x > 158); check('over the last bridge on to the tray', pos.x > 158 && Math.abs(pos.y - TIN) < 0.7 && !g.oops.length, `y ${pos.y.toFixed(1)}`);
+    keys(1, 0, 'jump'); run(1.5, () => p.body.grounded && pos.x > 161.7); keys(0, 0); check('and a jump on to the jam jar', Math.abs(pos.y - JAR) < 0.05, `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+    topple(164, JAR); hop(162.4, -1.9, JAR); keys(1, 0); run(5, () => g.golds[2]); keys(0, 0); check('star 3: up the last ramp to the honey pot', g.golds[2] && !g.oops.length, `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+    for (const [name, x, z, y] of [['the mug', 30.5, -6.8, 4.9], ['the cherry', 79, -1.9, CAKE * 2], ['the honey pot', 170.6, -1.9, JAR + 5]]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      up(x, z, y); keys(a, b, 'run', 'jump'); run(1.2); keys(0, 0); run(5, () => p.mode === 'play' && p.body.grounded); run(1.5); run(2, () => p.body.grounded);
+      if (!(p.mode === 'play' && p.body.grounded && pos.y > -0.05)) check(`jumping off ${name} is safe`, false, `${p.mode} ${pos.x.toFixed(1)},${pos.y.toFixed(1)}`);
+    }
+    check('jumping off the high places is safe, in every direction', !out.some((o) => o.name.startsWith('jumping off') && !o.ok));
+
+    // --- three falls, and the knitting kit, at each rip
+    g.mending.sites.forEach((_, i) => {
+      const s = () => g.mending.sites[i];
+      const lip = [0, CAKE, TIN, TIN][i], name = `rip ${i + 1}`;
+      const fall = () => { const n = g.oops.length; place(s().x0 - 1.4, -2.6, lip); run(0.15); place((s().x0 + s().x1) / 2, -2.6, lip); run(4, () => g.oops.length > n); run(5, () => p.mode === 'play' && p.body.grounded); };
+      up(s().x0 - 1.6, -2.6, lip); check(`${name}: the lip is where the hero walks`, s().lip === lip, s().lip);
+      fall(); check(`${name}: the scarf brings the hero back up beside it`, pos.x < s().x0 && Math.abs(pos.y - lip) < 0.05, `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+      fall(); const early = !!s().kit; fall();
+      check(`${name}: the third fall brings out the knitting kit, not before`, !early && !!s().kit && Math.abs(s().kit.pos.y - lip) < 0.05);
+      const k = s().kit.pos; place(k.x - 1.2, k.z, lip); run(0.1); punch(); run(3);
+      check(`${name}: which knits a bridge`, !!s().bridge); place(s().x0 - 1.2, -2.6, lip); run(0.1); g.oops.length = 0;
+      keys(1, 0); run(5, () => pos.x > s().x1 - 0.5); if (i === 3) keys(1, 0, 'jump'); run(1.5, () => pos.x > s().x1 + 0.5); keys(0, 0); check(`${name}: that leads across`, pos.x > s().x1 + 0.4 && !g.oops.length, `x ${pos.x.toFixed(1)}`);
+      if (i < 3) { const [x, y] = [[41.3, 0], [83.8, CAKE], [139.2, TIN]][i]; place(s().x0 - 5, -2.6, lip); check(`${name}: and that the biscuits can still fall on`, topple(x, y)); }
+    });
+    // The safe place can have a biscuit lying across it by the time the scarf brings the hero back.
+    up(165.5, -1.9, JAR); topple(164, JAR); place(158, 1, TIN); p.safe.set(164.4, JAR, -1.9); g.rescue(); run(5, () => p.mode === 'play'); run(1);
+    check('the scarf puts the hero on top of whatever has toppled there', Math.abs(pos.x - 164.4) < 0.6 && pos.y > JAR + 0.3, `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}`);
+    // From the far side the kit must not be inside the jar.
+    up(163, 1, JAR); for (let i = 0; i < 3; i++) { place(163, 1, JAR); run(0.1); place(160.5, 1, JAR); run(4, () => p.mode === 'rescue'); run(5, () => p.mode === 'play' && p.body.grounded); }
+    const far = g.mending.sites[3].kit; check('a kit offered on the jam jar stands on top of it', far && far.pos.y >= TIN - 0.01 && (far.pos.x < 161 || Math.abs(far.pos.y - JAR) < 0.05), far ? `${far.pos.x.toFixed(1)}, ${far.pos.y.toFixed(1)}` : 'none');
+
+    // --- the main way needs jumps and building: the stick alone is not enough
+    fresh(2.5); clear(); stick(1, 0); run(25); stick(0, 0); check('holding right alone stops at the first sandwich', pos.x > 30 && pos.x < 34.6 && g.mode === 'play', `x ${pos.x.toFixed(1)}`);
+
+    // --- nowhere to get stuck: from anywhere at all, there is a way back to the path
+    const stuck = [];
+    for (const down of [false, true]) {
+      fresh(5); clear(); if (down) { for (const e of all()) e.punch(g, 1); run(9); }
+      const R = 0.33, G = 0.4, seen = new Map(), key = (i, k, y) => `${i},${k},${Math.round(y * 5)}`;
+      const free = (x, y, z) => { let ok = true; g.world.query(x - R, x + R, y + 0.05, y + 1.1, z - R, z + R, () => { ok = false; return true; }); return ok; };
+      // Every place to stand, and which of them can be reached from which.
+      const spots = [];
+      for (let i = -20; i * G < 184; i++) for (let k = -24; k <= 8; k++) {
+        const x = i * G, z = k * G; let y = 30;
+        for (let n = 0; n < 6; n++) { y = g.world.floorBelow(x, z, R, y); if (y < -1) break; if (free(x, y, z)) { const s = { i, k, x, y, z, ok: false }; spots.push(s); const id = `${i},${k}`; seen.set(id, [...(seen.get(id) ?? []), s]); } y -= 0.3; }
+      }
+      // Backwards from the start of the zip: a step or a jump of up to 3.6 up, or any drop.
+      const goal = spots.filter((s) => s.x > 180 && s.y < 0.1); goal.forEach((s) => (s.ok = true)); const todo = [...goal];
+      while (todo.length) { const t = todo.pop(); for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) for (const s of seen.get(`${t.i + a},${t.k + b}`) ?? []) if (!s.ok && t.y - s.y < 3.6) { s.ok = true; todo.push(s); } }
+      if (down) stuck.push(...spots.filter((s) => !s.ok));
+      else check('without building anything, there is no way through', !spots.some((s) => s.x < 148 && s.ok) && spots.some((s) => s.x > 156 && s.x < 159 && s.ok), spots.filter((s) => s.x < 148 && s.ok).length);
+    }
+    check('with everything down, every spot has a way on', !stuck.length, `${stuck.length}: ${stuck.slice(0, 4).map((s) => `${s.x.toFixed(1)},${s.y.toFixed(1)},${s.z.toFixed(1)}`).join(' | ')}`);
   }
 
   // --- full run, by a bot that only sees what is just ahead
@@ -773,7 +881,7 @@ async function suite(part) {
     let elapsed = 0;
     run(400, () => g.mode === 'win', () => {
       elapsed += STEP;
-      if (p.mode === 'zip') return route === 'right' || route === 'stick' ? stick(1, 0) : keys(1, 0);
+      if (p.mode === 'zip') return route === 'right' ? stick(1, 0) : keys(1, 0);
       if (p.mode !== 'play') return keys(0, 0);
       const b = p.body;
       const v = Math.max(2, b.vel.x);
@@ -789,10 +897,8 @@ async function suite(part) {
       if (pos.x > best + 0.05) { best = pos.x; stuck = 0; } else stuck += STEP;
       if (stuck > worst) { worst = stuck; where = best; }
       const back = stuck > 1.4 && stuck % 2.2 > 1.5; // take a run-up
-      // Holds right on screen and nothing else, but for a run-up when something is in the way.
-      if (route === 'stick') return stick(1, 0);
       if (route === 'right') return back ? keys(-1, 0) : stick(1, 0, ...(hold > 0 ? ['jump'] : []));
-      const lane = Math.max(-1, Math.min(1, (0 - pos.z) * 1.5));
+      const lane = Math.max(-1, Math.min(1, ((two ? 2 : 0) - pos.z) * 1.5));
       keys(back ? -1 : 1, -lane * 0.6, ...(route === 'run' ? ['run'] : []), ...(hold > 0 ? ['jump'] : []));
     });
     check(`bot finishes ${two ? 'level 2' : 'the level'} (${route === 'right' ? `holding right, ${deg}°` : route})`, g.mode === 'win', `x ${pos.x.toFixed(0)}, ${elapsed.toFixed(0)}s, longest stuck ${worst.toFixed(1)}s at ${where.toFixed(0)}, mishaps ${g.oops.map((d) => `${d.cause}@${d.x}`).join(' ') || 'none'}`);
@@ -800,8 +906,6 @@ async function suite(part) {
   };
   if (part === 'walk' || part === 'run') bot(part);
   if (part.startsWith('right')) bot('right', Number(part.slice(5)));
-  // Nothing but the stick held right, never a button.
-  if (part === 'stick') bot('stick');
 
   // --- a small child: mostly holds right, wanders, mashes jump with no regard for timing.
   // The first one never finds the hand button; the others mash that too.
@@ -828,6 +932,7 @@ async function suite(part) {
     check(`clumsy small child finishes ${two ? 'level 2' : 'the level'} (${part}${hand ? '' : ', stick and jump only'})`, g.mode === 'win', `x ${pos.x.toFixed(0)}, ${(t / 60).toFixed(1)} min, ${n('fell')} falls, ${n('mope')} bumps, ${g.mending.sites.filter((q) => q.bridge).length} bridges knitted, ${two ? `${g.entities.filter((e) => e.tipped).length} of ${g.entities.filter((e) => e.tipped !== undefined).length} biscuits toppled` : `${g.entities.filter((e) => e.left === 0).length} purses opened`}, ${trips} trips into the pocket, longest stuck ${slowest.toFixed(0)}s at x ${where}, ${g.buttons} buttons`);
   };
   if (part.startsWith('child')) child(Number(part.slice(5)) * 7919, part !== 'child1');
+  if (two || part === 'biscuits' || part === 'climb') check(`the hero never jumps about by itself (${two ? 2 : ''}${part})`, leapt.far < 0.4, `${leapt.far.toFixed(2)} in one step, ${leapt.at}`);
   return out;
 }
 

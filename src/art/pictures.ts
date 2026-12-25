@@ -8,7 +8,7 @@ import { C, fabric } from './materials';
  * Pictograms. Most players cannot read, so every hint is a drawing: on cardboard
  * signs along the path, and in speech bubbles.
  */
-export type Picture = 'move' | 'jump' | 'punch' | 'bop' | 'pocket' | 'gap' | 'float' | 'friend' | 'zip' | 'bridge' | 'topple';
+export type Picture = 'move' | 'jump' | 'punch' | 'bop' | 'pocket' | 'gap' | 'float' | 'friend' | 'zip' | 'bridge' | 'topple' | 'stack';
 export type Device = 'pad' | 'keys' | 'touch';
 
 type Ctx = CanvasRenderingContext2D;
@@ -250,6 +250,23 @@ const PICTURES: Record<Picture, (c: Ctx, d: Device) => void> = {
       c.restore();
     }
     arrow(c, 214, 78, 104, 0.12);
+  },
+  stack(c, d) {
+    useGlyph(c, d, 62, 112, 56);
+    ground(c, 8, 432, 268);
+    const cookie = (x: number, y: number, a = 0) => {
+      c.save();
+      c.translate(x, y);
+      c.rotate(a);
+      blob(c, '#d08a3c', () => c.roundRect(-31, -17, 62, 34, 9), 7);
+      stroke(c, '#fff0cf', 8, () => { c.moveTo(-22, 0); c.lineTo(22, 0); });
+      c.restore();
+    };
+    // The tower, already bending over, and the stairs it turns into.
+    for (let i = 0; i < 6; i++) cookie(160 + i * i * 1.7, 248 - i * 35, i * 0.055);
+    arrow(c, 222, 92, 62, 0.5);
+    for (let col = 0; col < 3; col++) for (let row = 0; row <= col; row++) cookie(276 + col * 63, 248 - row * 35);
+    hero(c, 402, 104, 27, true);
   },
   bop(c) {
     hero(c, 96, 40, 27, true);

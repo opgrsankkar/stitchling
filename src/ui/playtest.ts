@@ -12,12 +12,12 @@ export class Playtest {
 
   constructor(private g: Game) {
     const warps = document.querySelector('#pt-warps')!;
-    LEVEL.warps.forEach(([name, x, z], i) => {
+    LEVEL.warps.forEach(([name, x, z, y], i) => {
       const b = document.createElement('button');
       b.textContent = `${i + 1}. ${name}`;
       b.onclick = () => {
         if (g.mode !== 'play') g.newGame();
-        g.warp(x, z);
+        g.warp(x, z, y);
         b.blur();
       };
       warps.append(b);
@@ -37,9 +37,9 @@ export class Playtest {
       (e.target as HTMLElement).blur();
     };
     document.querySelector<HTMLButtonElement>('#pt-reset')!.onclick = (e) => {
-      const { x, z } = g.player.body.pos;
+      const { x, y, z } = g.player.body.pos;
       g.resetLevel();
-      g.warp(x, z);
+      g.warp(x, z, y);
       (e.target as HTMLElement).blur();
     };
   }

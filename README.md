@@ -19,8 +19,7 @@ run some parts with `npm run playtest -- zip steer`: `hands`, `mend`, `ribbon`,
 `walk`, `run`, `right45`, `right27` (only hold right, at each camera angle) and `child1`
 to `child3`. The `child` bots play like a small child: mostly holding right, wandering,
 and mashing at random. `child1` only ever uses the stick and the jump button. `biscuits`
-checks level 2, and `2walk`, `2run`, `2right45`, `2right27`, `2child1` to `2child3` play it.
-`2stick` holds the stick to the right and never presses a button.
+and `climb` check level 2, and `2walk`, `2run`, `2right45`, `2right27`, `2child1` to `2child5` play it.
 
 ## Controls
 
@@ -111,17 +110,29 @@ Nothing is hit from below, because height is hard to judge in an isometric view.
 
 Three star buttons are hidden along the way.
 
-## Level 2: The Knocked-Over Picnic (prototype)
+## Level 2: The Knocked-Over Picnic
 
-Pick it with the round patches on the title screen, or open `?level=2`. So far it only holds
-the giant biscuits, to find out whether they are fun: does a child look for another one to
-knock over? The jellies, cake, hamper, spilt milk and Swiss roll come later.
+Pick it with the round patches on the title screen, or open `?level=2`. One little push makes
+something enormous happen, and what falls over is the way up or the way on. Holding right alone
+does not finish this level: it has to be climbed, and built.
+
+One idea comes three times, harder each time:
+
+1. **A small rip** at the end of the lawn. Three biscuits fall into a bridge. A running jump
+   almost makes it without them, so nobody is stuck, and the fall is short.
+2. **A wide rip** on top of the cake. No jump gets across, so the row of five has to come down.
+3. **A bridge, then a jump**, from the biscuit tin to a tray on teacups and on to the jam jar.
 
 - **Biscuits** stand on end. Punch one, lean on it or land on it, and it falls and takes the
-  rest of its row with it. Rows only fall one way, so the row before the rip always ends up
-  as a bridge. Fallen biscuits stay down and can be walked on, and anybody underneath is
-  lifted on top.
-- **The friend** is a mouse, also a placeholder.
+  rest of its row with it. Rows only fall one way, so the row before a rip always ends up as a
+  bridge. Fallen biscuits stay down and can be walked on, and anybody underneath is lifted on top.
+- **Ramps** are single biscuits that fall against something tall: the mug and the honey pot.
+- **Cookie stacks** tumble into three steps. One is the only way up the cake.
+- **The food** is the climbing: sandwiches, the tray, the tin, the jam jar. Whatever takes building
+  to get up is stepped on its far side, so the way down is never a blind drop.
+- **The star buttons** sit on top of the mug, beside the cherry and on the honey pot. Each takes
+  a way up that the child knocks into place.
+- **The friend** is a mouse, also a placeholder. The kitten is not in this level yet.
 
 ## Where things live
 
@@ -129,7 +140,8 @@ knock over? The jellies, cake, hamper, spilt milk and Swiss roll come later.
 |---|---|
 | `src/level/level1.ts`, `level2.ts` | Level layouts as plain data. Start here to change a level. |
 | `src/level/data.ts`, `current.ts` | What a level is made of, and which one this page shows |
-| `src/entities/biscuit.ts` | Toppling biscuits |
+| `src/entities/biscuit.ts`, `stack.ts` | Toppling biscuits, ramps and cookie stacks. What they share is in `toppler.ts`. |
+| `src/level/food.ts` | The picnic food that is climbed on |
 | `src/entities/player.ts` | Movement; all feel numbers are in `TUNE`. |
 | `src/entities/` | Hero model, friend, Mopes, purses, the ribbon roll, plants, pickups. The Yarnail is kept for later levels. |
 | `src/level/pocket.ts` | The pocket cushion, and the way in and out of the room |
