@@ -22,6 +22,16 @@ const load = (): Settings => {
   }
 };
 
+/**
+ * Fill the screen on phones. Browsers only allow this from a tap, and iPhones not at
+ * all, so a refusal is ignored. Resuming also asks, for when a swipe has left it.
+ */
+const fillPhone = () => {
+  const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+  if (!phone || document.fullscreenElement) return;
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+};
+
 async function boot() {
   // Signs and toy blocks are painted to canvas, so the font has to be ready.
   await Promise.all([document.fonts.load('40px Chewy'), document.fonts.load('20px "Fredoka Variable"')]).catch(() => {});
@@ -64,12 +74,13 @@ async function boot() {
     hud.show('title');
   };
   hud.onConfirm = { title: start, pause: () => game.pause(false), win: start };
-  $('#btn-play').onclick = start;
-  $('#btn-resume').onclick = () => game.pause(false);
-  $('#btn-restart').onclick = start;
+  const tap = (id: string, fn: () => void) => { $(id).onclick = () => { fillPhone(); fn(); }; };
+  tap('#btn-play', start);
+  tap('#btn-resume', () => game.pause(false));
+  tap('#btn-restart', start);
   $('#btn-title').onclick = title;
   $('#btn-tools').onclick = () => { playtest.toggle(); game.pause(false); };
-  $('#btn-win-again').onclick = start;
+  tap('#btn-win-again', start);
   $('#btn-win-title').onclick = title;
   $('#btn-pause').onclick = () => game.pause(game.mode === 'play');
   game.input.onGesture = () => { game.audio.unlock(); game.audio.applyVolumes(); game.updateMusic(); };

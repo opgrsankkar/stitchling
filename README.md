@@ -15,7 +15,7 @@ npm run playtest   # automated mechanics checks plus full runs of both levels by
 
 `npm run playtest` uses installed Chrome. Set `CHROME_PATH` for another Chromium, or
 run some parts with `npm run playtest -- zip steer`: `hands`, `mend`, `ribbon`,
-`pocket`, `oops`, `bounds`, `steer`, `zip`, `kitten`, `gamepad`, `touch`, and the bots that play the whole level,
+`pocket`, `oops`, `bounds`, `steer`, `zip`, `kitten`, `gamepad`, `touch`, `phone`, and the bots that play the whole level,
 `walk`, `run`, `right45`, `right27` (only hold right, at each camera angle) and `child1`
 to `child3`. The `child` bots play like a small child: mostly holding right, wandering,
 and mashing at random. `child1` only ever uses the stick and the jump button. `biscuits`
@@ -42,7 +42,8 @@ Right is always right on screen, on every device. That is diagonal to the path, 
 child who just holds right drifts to the near edge and then slides along it at full
 speed. The edge cannot be walked off.
 
-Touch devices get an on-screen stick, a jump button and a hand button. Menus work with
+Touch devices get an on-screen stick, a jump button and a hand button. Tapping Play,
+Restart or Resume on a phone fills the screen, except on iPhones, where Safari does not allow it. Menus work with
 the d-pad or stick: A selects, B closes the pause menu, left/right adjusts a setting.
 
 ## Mistakes

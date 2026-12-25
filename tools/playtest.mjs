@@ -23,7 +23,7 @@ const browser = await chromium.launch({
   args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
 });
 const errors = [];
-const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
+const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
   'biscuits', '2walk', '2run', '2right45', '2right27', '2stick', '2child1', '2child2', '2child3'];
 /** Parts that play level 2. */
 const second = (part) => part === 'biscuits' || part.startsWith('2');
@@ -37,17 +37,36 @@ async function boot(page, part = '') {
 
 async function runPart(part) {
   const t0 = Date.now();
-  const context = await browser.newContext(part === 'touch' ? { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true } : { viewport: { width: 640, height: 360 } });
+  const size = { touch: { width: 1024, height: 768 }, phone: { width: 844, height: 390 } }[part];
+  const context = await browser.newContext(size ? { viewport: size, screen: size, hasTouch: true, isMobile: true } : { viewport: { width: 640, height: 360 } });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`[${part}] ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`[${part}] ${m.text()}`));
   // A save from before right was always screen right.
   if (part === 'steer') await context.addInitScript(() => localStorage.setItem('stitchling', JSON.stringify({ controls: 'path', music: 0.4 })));
   // A part that breaks counts as one failure and leaves the others running.
-  const results = await boot(page, part).then(() => (part === 'touch' ? touch(page) : page.evaluate(suite, part))).catch((e) => [{ name: `${part} runs to the end`, ok: false, note: e.message.split('\n')[0] }]);
+  const results = await boot(page, part).then(() => (part === 'touch' ? touch(page) : part === 'phone' ? phone(page) : page.evaluate(suite, part))).catch((e) => [{ name: `${part} runs to the end`, ok: false, note: e.message.split('\n')[0] }]);
   await context.close();
   console.log(`-- ${part}: ${results.length} checks in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   return results;
+}
+
+/** Starting or resuming a level on a phone fills the screen. */
+async function phone(page) {
+  const out = [];
+  const look = () => page.evaluate(() => ({ full: !!document.fullscreenElement, mode: window.game.mode }));
+  const check = (name, s, full) => out.push({ name, ok: s.full === full && s.mode === 'play', note: `${s.mode}, fullscreen ${s.full}` });
+  const settle = () => page.waitForTimeout(500);
+  await page.tap('#btn-play', { timeout: 10000 });
+  await settle();
+  check('phone: Play fills the screen', await look(), true);
+  await page.evaluate(() => document.exitFullscreen());
+  await settle();
+  await page.evaluate(() => window.game.pause(true));
+  await page.tap('#btn-resume', { timeout: 10000 });
+  await settle();
+  check('phone: Resume fills it again', await look(), true);
+  return out;
 }
 
 /** Real finger taps on a tablet-sized page. */
