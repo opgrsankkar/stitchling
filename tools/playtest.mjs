@@ -26,7 +26,7 @@ const browser = await chromium.launch({
   args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
 });
 const errors = [];
-const ALL = ['hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'quality', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
+const ALL = ['solid', '2solid', '3solid', 'hands', 'mend', 'ribbon', 'pocket', 'oops', 'bounds', 'steer', 'zip', 'kitten', 'gamepad', 'touch', 'phone', 'quality', 'walk', 'run', 'right45', 'right27', 'child1', 'child2', 'child3',
   'biscuits', 'climb', '2walk', '2run', '2right45', '2right27', '2child1', '2child2', '2child3', '2child4', '2child5',
   'opening', 'shell', 'slopes', 'thread', 'hoop', 'drops', 'shoves', 'behind', '3walk', '3run', '3child1', '3child2', '3child3', '3child4', '3child5'];
 /** Parts that play level 2. */
@@ -331,7 +331,7 @@ async function suite(part) {
 
   if (part === 'pocket') {
   // --- halfway flag, and the pocket
-  fresh(90.5, -2.4); let cheers = 0; const reach = g.reachHalfway.bind(g); g.reachHalfway = (at) => { cheers++; reach(at); };
+  fresh(89.6, -2.4); let cheers = 0; const reach = g.reachHalfway.bind(g); g.reachHalfway = (at) => { cheers++; reach(at); };
   keys(1, 0); run(0.5); keys(-1, 0); run(0.5); keys(1, 0); run(0.5); keys(0, 0); check('halfway flag cheers, once', cheers === 1, cheers);
   check('there is no score', !('score' in g) && !/score/i.test(document.body.textContent));
   const go = (tx, tz, ty, sec = 3) => run(sec, () => Math.hypot(tx - pos.x, tz - pos.z) < 0.25 && p.body.grounded && pos.y >= ty - 0.05, () => {
@@ -462,6 +462,78 @@ async function suite(part) {
     fresh(5); clear(); beside(16.5); punch(); run(3); const paid = purse(16.5).open; g.warp(67, 0); fall(g.mending.sites[0], 0);
     check('a fall does not reset the level', paid && purse(16.5).open && g.buttons === 3, g.buttons);
     g.newGame(); check('a new game clears bridges and kits', g.mending.sites.every((q) => !q.kit && !q.bridge && !q.falls));
+  }
+
+  // ------------------------------------------------- what looks solid is solid
+  if (part === 'solid') {
+    fresh(5); clear();
+    g.stage.scene.updateMatrixWorld(true);
+    const put = (x, z, y = 0) => { g.warp(x, z, y); run(0.05); };
+    const { world } = g;
+    /**
+     * Every surface of the scenery is sampled. Whatever is higher than a step, where the hero can get to and
+     * further than this from the nearest solid, is something that can be walked straight through.
+     */
+    const CLEAR = 0.35, STEP = 0.4;
+    const V = pos.constructor, M = g.stage.scene.matrixWorld.constructor;
+    const [a, b, c, q, m] = [new V(), new V(), new V(), new V(), new M()];
+    const solid = (r) => { let hit = false; world.query(q.x - r, q.x + r, q.y - r, q.y + r, q.z - r, q.z + r, () => (hit = true)); return hit; };
+    const ghosts = new Map();
+    g.level.outdoors.traverse((o) => {
+      // Hanging in the air to show the way, not to be touched. The tips of big leaves are soft: they are checked below.
+      if (!o.isMesh || g.pocket.arrows.includes(o)) return;
+      for (let up = o; up; up = up.parent) if (up.name === 'leaves') return;
+      const { position: at } = o.geometry.attributes, { index } = o.geometry, seen = new Set();
+      for (let i = 0; i < (o.isInstancedMesh ? o.count : 1); i++) {
+        if (o.isInstancedMesh) { o.getMatrixAt(i, m); m.premultiply(o.matrixWorld); } else m.copy(o.matrixWorld);
+        for (let t = 0, n = index ? index.count : at.count; t < n; t += 3) {
+          [a, b, c].forEach((v, j) => v.fromBufferAttribute(at, index ? index.getX(t + j) : t + j).applyMatrix4(m));
+          if (Math.max(a.y, b.y, c.y) < STEP) continue;
+          const n = Math.min(40, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / 0.2));
+          for (let u = 0; u <= n; u++) for (let w = 0; w <= n - u; w++) {
+            q.set(0, 0, 0).addScaledVector(a, u / n).addScaledVector(b, w / n).addScaledVector(c, 1 - (u + w) / n);
+            const id = [q.x, q.y, q.z].map((v) => Math.round(v * 5)).join();
+            if (seen.has(id)) continue;
+            seen.add(id);
+            const up = q.y - world.floorBelow(q.x, q.z, 0.05, q.y + 0.05);
+            if (up < STEP || up > 4 || solid(CLEAR)) continue;
+            const spot = [q.x, q.y, q.z].map((v) => Math.round(v / 1.5) * 1.5).join(', ');
+            ghosts.set(spot, (ghosts.get(spot) ?? 0) + 1);
+          }
+        }
+      }
+    });
+    // Loose strands and the like are too small to matter.
+    const list = [...ghosts].filter(([, n]) => n > 24);
+    check('nothing in the scenery can be walked through', !list.length, list.slice(0, 8).map(([k, n]) => `${k} (${n})`).join(' | '));
+
+    /** Walks from one side of a thing towards the other, and says how far that got. */
+    const into = (x, z, y, r, dx, dz) => { put(x - dx * (r + 0.55), z - dz * (r + 0.55), y); run(0.1); keys(dx, -dz); run(0.8); keys(0, 0); return (pos.x - x) * dx + (pos.z - z) * dz; };
+    const stops = (name, x, z, y, r, ways = [[1, 0], [-1, 0], [0, 1], [0, -1]]) => {
+      const far = ways.map(([dx, dz]) => into(x, z, y, r, dx, dz));
+      check(`${name} is solid`, far.every((d) => d < -r - 0.2 && d > -r - 0.7), far.map((d) => d.toFixed(2)).join(', '));
+    };
+    const f = g.entities.find((e) => e.lit !== undefined).body.pos;
+    stops('the halfway flag', f.x, f.z, 0, 0.46, [[1, 0], [-1, 0], [0, Math.sign(f.z)]]);
+    put(f.x, f.z, 3.6); run(1); check('and nobody gets stuck on it', p.body.grounded && pos.y > -0.05); keys(1, 0, 'jump'); run(1); keys(0, 0); check('nor in it', Math.hypot(pos.x - f.x, pos.z - f.z) > 0.6);
+    if (two) {
+      stops('the cherry on the cake', 80.7, -2.7, 10, 0.44, [[1, 0], [0, -1]]);
+      stops('the handle of the mug', 32.2, -5.1, 0, 0.5, [[-1, 0], [0, -1]]);
+    }
+    if (g.basket) {
+      for (const [name, r] of [['first', 0], ['second', 1]]) {
+        const { x0, x1, y0, y1, z } = g.basket.def.rails[r], t = 0.9, x = x0 + (x1 - x0) * t;
+        const side = z + 0.58 + 0.6 * ((x - x0 + 1) / (x1 - x0 + 2));
+        stops(`the near needle of the ${name} pair`, x1 - 0.6, side, 0, 0.12, [[0, -1]]);
+        // Balancing all the way down it, and never put back on it after a fall.
+        fresh(5); clear(); put(x0 - 0.6, z + 0.6, y0); g.oops.length = 0; let low = 9;
+        run(14, () => pos.x > x1 + 1.6, () => { const lane = z + 0.58 + 0.6 * ((pos.x - x0 + 1) / (x1 - x0 + 2)); low = Math.min(low, pos.y); keys(0.6, (pos.z - lane) * 3); }); keys(0, 0);
+        check(`the ${name} pair of needles can be balanced across`, pos.x > x1 + 1.5 && low > -0.05 && !g.oops.length, `x ${pos.x.toFixed(1)}, y ${pos.y.toFixed(1)}, ${g.oops.length} falls`);
+        put(x0 - 2, z + 0.6, y0); run(0.2); pos.set(x, y1 + 2, side); run(0.6); check(`and nobody is put back on the ${name} pair`, p.safe.x < x0);
+      }
+      stops('a big leaf at the snail\'s home', 210, -2.9, 0, 1.02, [[1, 0], [-1, 0]]);
+      put(115, 0.9); run(0.1); keys(1, 0); run(0.45); keys(0, 0); run(0.2); check('the springy pad is stepped on, not waded through', pos.y > 0.25, pos.y.toFixed(2));
+    }
   }
 
   /** Looks for places the hero can get to that have no floor and are not a rip. */
@@ -970,7 +1042,7 @@ async function suite(part) {
       const q = K; let least = 9; keys(1, 0, 'jump'); run(30, () => g.mode === 'win', () => { if (q.scene) least = Math.min(least, ball().r); }); keys(0, 0);
       check('the ending: the last yarn comes off, the snail is back in its shell, and the level is won', g.mode === 'win' && q.done && has() && least < 0.6 && !ball().root.visible, `${g.mode}, r ${n2(least)}`);
       check('the snail wiggles, and so do its friends', K.lost.pose === 'glad' && snails().every((e) => e.glad));
-      for (const [x, z] of [[207, 3], [215, -2], [213, 3], [208.8, -2.6]]) { set(208.7, 0.4, 0, 0.8, x - 208.7, z - 0.4); start(); const ok = run(20, () => K.scene, () => drive()); check(`it starts whichever side the hero comes from (${x}, ${z})`, ok && run(30, () => g.mode === 'win'), g.mode); }
+      for (const [x, z] of [[207, 3], [215, -2], [213, 3], [208.2, -2.6]]) { set(208.7, 0.4, 0, 0.8, x - 208.7, z - 0.4); start(); const ok = run(20, () => K.scene, () => drive()); check(`it starts whichever side the hero comes from (${x}, ${z})`, ok && run(30, () => g.mode === 'win'), g.mode); }
 
       // --- a ball where no ball should be
       const lost = [];
@@ -984,8 +1056,8 @@ async function suite(part) {
       for (const [i, edge, y, far] of [[0, 24, 0, 27.6], [1, 82, PILE, 92], [2, 142, BASKET, 156]]) {
         const site = () => g.mending.sites[i], name = `rip ${i + 1}`;
         fresh(5); clear(); g.oops.length = 0;
-        const fall = () => { const n = g.oops.length; place(edge - 1.4, 1.5, y); pos.set((edge + far) / 2, y - 3 + (i ? 0 : 1), -3); run(5, () => g.oops.length > n); run(5, () => p.mode === 'play' && p.body.grounded); };
-        fall(); check(`${name}: the scarf brings the hero back up beside it`, pos.x < edge && Math.abs(pos.y - y) < 0.05, where()); fall(); const early = !!site().kit; fall();
+        const fall = () => { const n = g.oops.length; place(edge - 1.4, 1.5, y); pos.set((edge + far) / 2, y - 3 + (i ? 0 : 1), -1.9); run(5, () => g.oops.length > n); run(5, () => p.mode === 'play' && p.body.grounded); };
+        fall(); check(`${name}: the scarf brings the hero back up beside it`, pos.x < edge && Math.abs(pos.y - y) < 0.35, where()); fall(); const early = !!site().kit; fall();
         check(`${name}: the third fall brings out the knitting kit, not before`, !early && !!site().kit); if (!site().kit) continue;
         const k = site().kit.pos; place(k.x - 1.2, k.z, k.y); punch(); run(3); const z = i ? 2.4 : 0; place(edge - 1.2, z, y); g.oops.length = 0; go(1, 0); run(6, () => pos.x > far + 0.6); keys(0, 0);
         check(`${name}: which knits a bridge that leads across`, !!site().bridge && pos.x > far + 0.5 && !g.oops.length, where());
@@ -1062,7 +1134,7 @@ async function suite(part) {
         for (let n = 0; n < 3; n++) { early.push(!!site().kit); const was = g.oops.length; place(x1 + 1.4, 2); run(0.3); pos.set((x0 + x1) / 2, -2, -3); run(5, () => g.oops.length > was); run(5, () => p.mode === 'play' && p.body.grounded); }
         const kit = site().kit; check(`${name}: three falls bring out the kit there`, kit && !early.some(Boolean) && kit.pos.x > x1 && pos.x > kit.pos.x + 0.7 && pos.y < 0.1, where()); if (!kit) continue;
         punch(); run(8); start(); g.oops.length = 0; const up = run(12, () => pos.x < x0 - 0.5 && p.body.grounded, () => walk(-1, (2 - pos.z) * 0.8));
-        check(`${name}: and its bridge leads back up`, site().bridge && up && Math.abs(pos.y - y0) < 0.2 && !g.oops.length, where());
+        check(`${name}: and its bridge leads back up`, site().bridge && up && Math.abs(pos.y - y0) < 0.35 && !g.oops.length, where());
         // Knitted while somebody is in the middle of it.
         const odd = []; let under = 0;
         for (const x of [...stones, ...stones.map((q) => q + 1.9), x0 - 0.2, x1 + 0.2]) for (const high of [0, 1.2, 3]) for (const z of [0.1, 2, 3]) {

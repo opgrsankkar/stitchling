@@ -131,6 +131,8 @@ const ball = yarnBallGeo(22, 12);
 class Kit {
   root = new THREE.Group();
   solid: Solid;
+  /** The ball of yarn beside it. */
+  private side: Solid;
   private t = 0;
   private bubble = new Bubble('bridge', 2);
   private top: THREE.Group;
@@ -138,6 +140,7 @@ class Kit {
   constructor(game: Game, x: number, y: number, z: number) {
     this.root.position.set(x, y, z);
     this.solid = game.world.box(x - 0.5, x + 0.5, y, y + 0.5, z - 0.5, z + 0.5, 'prop', this);
+    this.side = game.world.box(x - 0.42, x + 0.22, y, y + 0.68, z - 1.16, z - 0.5, 'prop', this);
     this.root.add(mesh(softBox(1.05, 0.42, 1.05, 0.18, 4), fabric('felt', C.teal, { tile: 1.6, pattern: 'dots', ink: 1.3 }), 0, 0.21));
     this.top = button(C.coral, 0.42, C.white);
     this.top.position.y = 0.46;
@@ -167,6 +170,7 @@ class Kit {
   }
   remove(game: Game) {
     game.world.remove(this.solid);
+    game.world.remove(this.side);
     this.root.removeFromParent();
     game.fx.burst('puff', this.pos, 8, 2.6);
   }

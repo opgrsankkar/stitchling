@@ -278,6 +278,9 @@ export class Level {
     this.cushions(this.pocket, 4.5, 7.9, z - 2, z + 2, 2, 2);
     this.cushions(this.pocket, 7.9, 11.3, z - 2, z + 2, 2, 4);
     this.cushions(this.pocket, 14.3, 16.1, z - HALF, z - 1.5, 2, 1);
+    // The springy cushion that leads out, and the coins leaning on the wall: see `buildPocket`.
+    w.box(14.7, 16.5, 0, 0.3, z + 0.6, z + 2.4, 'prop');
+    for (const [x, top] of [[1.2, 1.2], [2.1, 1.05], [12.7, 1.2]]) w.box(x - 0.5, x + 0.5, 0, top, z - HALF, z - 3.1, 'prop');
   }
 
   private buildProps() {
@@ -312,7 +315,7 @@ export class Level {
       if (i !== LEVEL.ribbon?.gold) game.spawn(new GoldButton(i, x, y, z, golds[i]));
     });
     game.basket?.spawn();
-    if (LEVEL.halfway) game.spawn(new HalfwayFlag(LEVEL.halfway.x, LEVEL.halfway.z));
+    if (LEVEL.halfway) game.spawn(new HalfwayFlag(LEVEL.halfway.x, LEVEL.halfway.z, game));
   }
 
   collect(game: Game) {

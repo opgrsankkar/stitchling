@@ -3,7 +3,7 @@ import type { World } from '../core/physics';
 import { Rng } from '../core/math';
 import { button, cutout, heartShape, mesh, softBox, worldUv, yarnBallGeo } from '../art/geo';
 import { C, fabric, metal, plastic, thread } from '../art/materials';
-import { HOOP } from '../entities/yarn';
+import { HOOP, NEEDLE } from '../entities/yarn';
 import { HALF, LEVEL } from './current';
 import { SLOPES, slopeSolids, type Slope } from './slopes';
 
@@ -74,10 +74,16 @@ function slope(root: THREE.Object3D, s: Slope) {
   }
 }
 
-/** Two needles side by side, just far enough apart to carry the ball. */
-function rails(root: THREE.Object3D) {
+/** Two needles side by side, just far enough apart to carry the ball. The hero can balance on one. */
+function rails(root: THREE.Object3D, world: World) {
   LEVEL.shell!.rails.forEach(({ x0, x1, y0, y1, z }, i) => {
-    for (const s of [-1, 1]) root.add(needle(v(x1 + 1, y1 + 0.24, z + s * 1.18), v(x0 - 1, y0 + 0.13, z + s * 0.58), 0.12, [C.berry, C.teal][(i + (s > 0 ? 1 : 0)) % 2]));
+    for (const s of [-1, 1]) {
+      const [head, tip] = [v(x1 + 1, y1 + 0.24, z + s * 1.18), v(x0 - 1, y0 + 0.13, z + s * 0.58)];
+      root.add(needle(head, tip, 0.12, [C.berry, C.teal][(i + (s > 0 ? 1 : 0)) % 2]));
+      // The hero can step over the head. As tall as it looks, it would trap them behind it.
+      const knob = world.box(head.x - 0.26, head.x + 0.26, y1, y1 + 0.3, head.z - 0.26, head.z + 0.26, 'prop', NEEDLE);
+      for (const b of [knob, ...world.beam(head, tip, 0.12, NEEDLE)]) b.soft = true;
+    }
     // Lashed together with yarn here and there.
     const yarn = thread(C.coral);
     const n = Math.round((x1 - x0) / 2.6);
@@ -91,11 +97,17 @@ function rails(root: THREE.Object3D) {
 }
 
 /** Stuffed rolls, like the ones that keep the draught out under a door. */
-function rolls(root: THREE.Object3D) {
+function rolls(root: THREE.Object3D, world: World) {
   const cloth = fabric('felt', '#e9826a', { tile: 1.2, pattern: 'stripes', ink: 1.35 });
   for (const { a, b, y } of LEVEL.shell!.rolls) {
     const [ya, yb] = typeof y === 'number' ? [y, y] : y;
     const [p, q] = [v(a[0], ya + 0.15, a[1]), v(b[0], yb + 0.15, b[1])];
+    // Low enough for the hero to step over, and never sticking out over an edge: somebody may be jumping up there.
+    for (const s of world.beam(p, q, 0.15)) {
+      s.soft = true;
+      s.z0 = Math.max(s.z0, -HALF);
+      s.z1 = Math.min(s.z1, HALF);
+    }
     const l = p.distanceTo(q);
     const r = mesh(new THREE.CapsuleGeometry(0.19, l - 0.3, 6, 14), cloth);
     r.position.lerpVectors(p, q, 0.5);
@@ -137,7 +149,7 @@ function fence(root: THREE.Object3D, world: World) {
 }
 
 /** Where the snail lives: a crocheted mat, big felt leaves behind it. */
-function home(root: THREE.Object3D) {
+function home(root: THREE.Object3D, world: World) {
   const { x, z } = LEVEL.shell!.home;
   const g = new THREE.Group();
   const rings: [number, string][] = [[2.15, C.cream], [1.8, C.mint], [1.4, C.cream], [1, C.mint], [0.6, C.cream]];
@@ -157,8 +169,9 @@ function home(root: THREE.Object3D) {
   // Leaves big enough to live under.
   const leaf = new THREE.SphereGeometry(1, 22, 14).scale(1, 0.1, 0.52).translate(0.95, 0, 0);
   const vein = new THREE.CapsuleGeometry(0.035, 1.5, 3, 6).rotateZ(Math.PI / 2).translate(0.92, 0.1, 0);
-  for (const [px, pz, size] of [[206.8, -3.05, 0.95], [210, -3.3, 1.2], [213.4, -3.2, 1.05], [216.4, -2.6, 1.2]] as const) {
+  for (const [px, pz, size] of [[206.8, -3.05, 0.95], [210, -3.3, 1.2], [213.4, -3.2, 1.05], [217.5, -2.6, 1.2]] as const) {
     const p = new THREE.Group();
+    p.name = 'leaves';
     for (let i = 0; i < 6; i++) {
       const l = new THREE.Group();
       l.add(mesh(leaf, fabric('felt', i % 2 ? C.leaf : C.moss, { tile: 1.2 })), mesh(vein, thread(C.mint)));
@@ -171,6 +184,9 @@ function home(root: THREE.Object3D) {
     p.position.set(px, 0.04, pz);
     p.scale.setScalar(size);
     root.add(p);
+    // The thick of it is solid. The tips of the leaves only brush past.
+    const w = size * 0.85;
+    world.box(px - w, px + w, 0, size * 0.85, -HALF, pz + w, 'prop');
   }
 }
 
@@ -206,9 +222,9 @@ export function buildBasket(root: THREE.Object3D, world: World) {
   if (!LEVEL.shell) return;
   slopeSolids(world);
   for (const s of SLOPES) slope(root, s);
-  rails(root);
-  rolls(root);
+  rails(root, world);
+  rolls(root, world);
   fence(root, world);
-  home(root);
+  home(root, world);
   nest(root);
 }

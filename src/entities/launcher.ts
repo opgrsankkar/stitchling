@@ -32,7 +32,7 @@ export class Launcher extends Entity {
   /** Used by the playtest: how often the button has been pressed. */
   presses = 0;
   private def = LEVEL.shell!.launch;
-  private solid: Solid;
+  private solids: Solid[];
   private cap: THREE.Group;
   private pad = new THREE.Group();
   private lid = new THREE.Group();
@@ -54,7 +54,7 @@ export class Launcher extends Entity {
     super();
     const [x, z] = this.def.button;
     this.body = makeBody(x, 0, z, 0.55, 0.5);
-    this.solid = game.world.box(x - 0.6, x + 0.6, 0, 0.5, z - 0.6, z + 0.6, 'prop', this);
+    this.solids = [game.world.box(x - 0.6, x + 0.6, 0, 0.5, z - 0.6, z + 0.6, 'prop', this)];
     // The button: a fat coral one on a cushion.
     const base = mesh(softBox(1.5, 0.34, 1.5, 0.15, 4), fabric('felt', C.teal, { tile: 1.6, pattern: 'dots', ink: 1.3 }), x, 0.17, z);
     this.cap = button(C.coral, 0.58, C.white);
@@ -64,6 +64,12 @@ export class Launcher extends Entity {
     // The pad: a round cushion on a big spring, with a ring the size of the ball.
     const [px, pz] = this.def.pad;
     this.pad.position.set(px, 0, pz);
+    // Round, and a small step up.
+    for (const [w, d] of [[1.35, 0.7], [0.7, 1.35]]) {
+      const s = game.world.box(px - w, px + w, 0, 0.3, pz - d, pz + d, 'prop');
+      s.soft = true;
+      this.solids.push(s);
+    }
     const top = mesh(new THREE.CylinderGeometry(1.42, 1.5, 0.2, 40), fabric('felt', C.coral, { tile: 1.5 }), 0, 0.2);
     const ring = mesh(new THREE.TorusGeometry(1.42, 0.14, 12, 44).rotateX(Math.PI / 2), fabric('rib', C.cream, { repeat: [10, 0.6] }), 0, 0.25);
     const dish = mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.03, 40), fabric('felt', C.butter, { tile: 1.5 }), 0, 0.31);
@@ -249,7 +255,7 @@ export class Launcher extends Entity {
   }
 
   dispose(game: Game) {
-    game.world.remove(this.solid);
+    for (const s of this.solids) game.world.remove(s);
   }
 }
 

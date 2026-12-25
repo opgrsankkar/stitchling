@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { makeBody } from '../core/physics';
 import { PlayerModel, type Pose } from './playerModel';
 import { Entity } from './entity';
+import { NEEDLE } from './yarn';
 
 /** Tuned so a held jump clears 4 tiles and a running jump crosses ~6.5. */
 export const TUNE = {
@@ -244,7 +245,9 @@ export class Player {
   }
 
   private noteSafe(game: Game) {
-    const { pos } = this.body;
+    const { pos, ground } = this.body;
+    // Nobody is put back on a knitting needle over a rip.
+    if (ground?.ref === NEEDLE) return;
     const firm = (x: number) => game.world.floorBelow(x, pos.z, 0.1, pos.y + 0.2) > pos.y - 1.3;
     if (firm(pos.x - 0.95) && firm(pos.x + 0.95)) this.safe.copy(pos);
   }

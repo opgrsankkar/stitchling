@@ -240,11 +240,17 @@ export function buildFood(root: THREE.Object3D, world: World) {
       const c = cherry();
       c.position.set(w / 2 - 0.9, h, -d / 2 + 0.8);
       g.add(c);
+      const [cx, cz] = [f.x1 - 0.9, z0 + 0.8];
+      world.box(cx - 0.44, cx + 0.44, f.top, f.top + 1, cz - 0.44, cz + 0.44, 'prop');
     }
     if (f.kind === 'mug') {
       const b = button(C.white, 0.3, C.coral);
       b.position.y = h + 0.02;
       g.add(b);
+      // Its handle. As tall as the mug, or it would be a step on the way up.
+      const [r, out] = [(w / 2 / ROUND) * 0.72, (h * 0.24 + 0.2) * Math.SQRT1_2];
+      const [ex, ez] = [(f.x0 + f.x1) / 2 + r, (z0 + z1) / 2 + r];
+      world.box(ex, ex + out, y, f.top, ez, ez + out, 'prop');
     }
   }
 }

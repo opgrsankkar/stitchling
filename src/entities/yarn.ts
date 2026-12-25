@@ -40,6 +40,8 @@ const layers = (hoop: number): [down: number, color: string, stray: string][] =>
 
 /** Solids that belong to the hoop, for the ball to bounce off when it is too big. */
 export const HOOP = { hoop: true };
+/** The knitting needles across a rip. */
+export const NEEDLE = { needle: true };
 
 /**
  * The snail's shell, wound up in stray yarn. The hero pushes it by walking into it. It lays
@@ -362,7 +364,8 @@ export class Yarn extends Entity {
       let ok = true;
       // Not even a hair into a wall: the physics would throw them out on the far side of it.
       const w = h.half - 1e-6;
-      this.game.world.query(h.pos.x - w, h.pos.x + w, h.pos.y + 0.34, h.pos.y + h.height, h.pos.z - w, h.pos.z + w, () => {
+      // Whatever is low enough to step on is no obstacle, unless they are in the air.
+      this.game.world.query(h.pos.x - w, h.pos.x + w, h.pos.y + (h.grounded ? h.step : 1e-3), h.pos.y + h.height, h.pos.z - w, h.pos.z + w, () => {
         ok = false;
         return true;
       });
@@ -399,7 +402,7 @@ export class Yarn extends Entity {
       vel.z += (dz / d) * short * 16 * dt;
     };
     this.game.world.query(pos.x - wide, pos.x + wide, pos.y + 0.4, pos.y + 1.2, pos.z - wide, pos.z + wide, (s) => {
-      if (!(s.ref instanceof Slope)) away(clamp(pos.x, s.x0, s.x1), clamp(pos.z, s.z0, s.z1));
+      if (!s.soft && !(s.ref instanceof Slope)) away(clamp(pos.x, s.x0, s.x1), clamp(pos.z, s.z0, s.z1));
     });
     for (const q of this.rolls()) away(q.x, q.z);
   }
@@ -449,7 +452,7 @@ export class Yarn extends Entity {
     const snug = hoop.x - Math.max(0.25, Math.sqrt(Math.max(0, r * r - hoop.r * hoop.r)));
     if (!this.fits && pos.x > snug && pos.x < hoop.x + 0.25 && Math.abs(pos.z - hoop.z) < hoop.r) out(-1, 0, 1, 1 + pos.x - snug, true);
     game.world.query(pos.x - r, pos.x + r, pos.y + 0.12, pos.y + r * 2, pos.z - r, pos.z + r, (s) => {
-      if (s.ref instanceof Slope || s.y1 < pos.y + 0.36) return;
+      if (s.soft || s.ref instanceof Slope || s.y1 < pos.y + 0.36) return;
       const dy = c - clamp(c, s.y0, s.y1);
       if (Math.abs(dy) >= r) return;
       // The hoop is strict: a hair too big is too big, and what fits is not held up.
@@ -512,7 +515,7 @@ export class Yarn extends Entity {
   private settle(dt: number) {
     const { pos } = this.body;
     const s = slopeAt(pos.x, pos.z);
-    let floor = this.game.world.floorBelow(pos.x, pos.z, 0.02, pos.y + 0.4);
+    let floor = this.game.world.floorBelow(pos.x, pos.z, 0.02, pos.y + 0.4, true);
     if (s && pos.y > s.y(pos.x) - 0.7) floor = s.y(pos.x);
     if (pos.y - floor < (this.grounded ? 0.35 : 0.01)) {
       if (this.vel.y < -5) {
@@ -597,6 +600,8 @@ export class Yarn extends Entity {
     pos.z = damp(pos.z, q.z, 4, dt);
     pos.y = q.y0 + (q.y1 - q.y0) * clamp((pos.x - q.x0) / (q.x1 - q.x0), 0, 1);
     this.turn(dx, pos.z - z);
+    // Somebody balancing on the needles is swept along.
+    this.block(this.game);
     if (pos.x < q.x1) return;
     this.mode = 'free';
     this.coast = true;

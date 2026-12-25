@@ -14,7 +14,8 @@ npm run playtest   # automated mechanics checks plus full runs of all three leve
 ```
 
 `npm run playtest` uses installed Chrome. Set `CHROME_PATH` for another Chromium, or
-run some parts with `npm run playtest -- zip steer`: `hands`, `mend`, `ribbon`,
+run some parts with `npm run playtest -- zip steer`: `solid`, `2solid` and `3solid` (nothing that looks solid
+can be walked through, one for each level), `hands`, `mend`, `ribbon`,
 `pocket`, `oops`, `bounds`, `steer`, `zip`, `kitten`, `gamepad`, `touch`, `phone`, `quality`, and the bots that play the whole level,
 `walk`, `run`, `right45`, `right27` (only hold right, at each camera angle) and `child1`
 to `child3`. The `child` bots play like a small child: mostly holding right, wandering,
@@ -167,6 +168,13 @@ leaves is what the hero uses. Rolling it to the end is not enough. Three things 
   left behind.
 - **Snails** sit all along the way. A pat gets a button out of each. The one without its shell waits at
   home, on its mat.
+
+## What is solid
+
+Models and what stops the hero are made separately: a new model needs a `world.box`, or a `world.beam` if it is
+long and thin, or it can be walked straight through. The `solid` checks catch it if that is forgotten. Things meant
+to be walked into are not solid: plants, snails, which hide in their shells, and the tips of big leaves. `soft`
+boxes are for the hero only, and the ball of yarn ignores them. "Show colliders" in the playtest tools draws every box.
 
 ## Where things live
 

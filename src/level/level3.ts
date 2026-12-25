@@ -134,7 +134,7 @@ export const LEVEL3: LevelData = {
   ground, pits: pitsOf(ground).map((p, i) => ({ ...p, ...rips[i] })), food, shell,
   thread: 219,
   end: 219,
-  halfway: { x: 104.4, z: 2.7 },
+  halfway: { x: 104.4, z: 1.8 },
   lawns: [{ x0: 33, x1: 45, z0: -9.2, z1: -HALF }, { x0: 97, x1: 111, z0: -9.2, z1: -HALF }, { x0: 181, x1: 194.6, z0: -9.2, z1: -HALF }],
   purses: [{ x: 18.4, z: 1.8, holds: 'button' }, { x: 100, z: -4.6, holds: 'multi' }, { x: 183, z: -6.6, holds: 'treat' }],
   plants: [{ kind: 'fluff', x: 29.4, z: -1.9 }, { kind: 'bloom', x: 135.4, z: 2.4, y: BASKET }],

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from '../game';
-import { makeBody, overlap } from '../core/physics';
+import { makeBody, overlap, type Solid } from '../core/physics';
 import { approach } from '../core/math';
 import type { PlantDef } from '../level/current';
 import { button, coinGeo, coinHolesGeo, cottonGeo, cutout, heartShape, mesh, starShape } from '../art/geo';
@@ -265,11 +265,14 @@ export class HalfwayFlag extends Entity {
   private flag: THREE.Mesh;
   private on = 0;
   private lit = false;
-  constructor(x: number, z: number) {
+  private solids: Solid[];
+  constructor(x: number, z: number, game: Game) {
     super();
     // Tall and spanning the whole lane, so it cannot be missed.
     this.body = makeBody(x, 0, z, 0.5, 14);
     this.root.position.set(x, 0, z);
+    // The spool it stands on, and the pole.
+    this.solids = [game.world.box(x - 0.46, x + 0.46, 0, 0.78, z - 0.46, z + 0.46, 'prop'), game.world.box(x - 0.08, x + 0.08, 0.78, 3.3, z - 0.08, z + 0.08, 'prop')];
     const wood = fabric('wood', '#e6c290', { tile: 1 });
     this.root.add(mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.16, 24), wood, 0, 0.08));
     this.root.add(mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.5, 24), fabric('rib', C.teal, { repeat: [3, 0.6] }), 0, 0.41));
@@ -284,7 +287,7 @@ export class HalfwayFlag extends Entity {
   }
   update(_dt: number, game: Game) {
     const p = game.player.body.pos;
-    if (!this.lit && p.x > this.body.pos.x - 0.4 && p.x < this.body.pos.x + 60 && Math.abs(p.z) < 12) {
+    if (!this.lit && p.x > this.body.pos.x - 0.9 && p.x < this.body.pos.x + 60 && Math.abs(p.z) < 12) {
       this.lit = true;
       game.reachHalfway(this.flag.getWorldPosition(new THREE.Vector3()));
       (this.flag.material as THREE.MeshPhysicalMaterial).color.copy(fabric('felt', C.coral, { tile: 1 }).color);
@@ -294,5 +297,8 @@ export class HalfwayFlag extends Entity {
     this.on = approach(this.on, this.lit ? 1 : 0, dt * 2);
     this.flag.position.y = 1.9 + this.on * 1.12;
     this.flag.rotation.y = Math.PI / 4 + Math.sin(game.time * 3) * 0.16;
+  }
+  dispose(game: Game) {
+    for (const s of this.solids) game.world.remove(s);
   }
 }

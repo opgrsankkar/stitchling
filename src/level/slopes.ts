@@ -52,7 +52,7 @@ export class Slope {
 export const SLOPES = (LEVEL.shell?.slopes ?? []).map((s) => new Slope(s));
 export const slopeAt = (x: number, z: number) => SLOPES.find((s) => s.has(x, z));
 
-/** The steps the hero walks on. The ball knows the real slope, and leaves them alone. */
+/** The steps the hero walks on, and the rolled edges of a strip, just low enough to step on. The ball knows the real slope, and leaves them alone. */
 export function slopeSolids(world: World) {
   for (const s of SLOPES) {
     const { x0, x1, over } = s.def;
@@ -63,6 +63,8 @@ export function slopeSolids(world: World) {
       const y = s.y((a + b) / 2);
       const m = s.mid((a + b) / 2);
       world.box(a, b, over ? y - 0.6 : 0, y, m - s.half, m + s.half, 'prop', s);
+      if (!s.strip) continue;
+      for (const e of [-1, 1]) world.box(a, b, y - 0.1, y + 0.22, m + e * (s.half - 0.1) - 0.2, m + e * (s.half - 0.1) + 0.2, 'prop', s).soft = true;
     }
   }
 }
